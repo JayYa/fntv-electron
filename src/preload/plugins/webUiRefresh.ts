@@ -1,6 +1,7 @@
 import { onPush } from '../core/ipc';
 import logger from '../core/logger';
 import { detectDetailRoute, type DetailRoute } from '../core/playTarget';
+import { recordScrollPosition, restoreScrollPosition } from '../core/webUiScroll';
 
 const HOME_PATH = '/v';
 const MISSING_ROUTE = '/v/fntv-web-ui-refresh';
@@ -27,10 +28,12 @@ function refreshWebUi(): void {
         if (detour === null) return;
         const url = window.location.href;
         const state: unknown = window.history.state;
+        const scrollPosition = recordScrollPosition();
         showAt(detour, state);
         setTimeout(() => {
             try {
                 showAt(url, state);
+                if (scrollPosition !== null) restoreScrollPosition(scrollPosition, warnFailure);
             } catch (error) {
                 warnFailure(error);
             }

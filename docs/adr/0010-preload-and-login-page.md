@@ -42,6 +42,7 @@ status: accepted
 - 所以用切页刷新：`history.replaceState` 把地址换成中转地址并派发 `popstate`（`state` 用当前的 `history.state`），下一个宏任务里换回原地址再派发一次。不调用 `pushState`，`history.length` 和 `history.state` 都不变，后退键的行为和刷新前一样。
 - 中转地址固定为首页 `/v`：中转到别的页面不一定让原页面重新取数据。当前就在首页时中转到一个网页端不存在的路由。
 - 只刷新首页（路径 `/v`）、季页、剧集页和电影详情（详情路由识别复用 `playTarget.ts` 的 `detectDetailRoute`，只看路径，不看 hash）：其余页面切页后不会重新取数据，刷新只会丢掉滚动位置、筛选条件或搜索内容。登录页（`file:`）不注册这个推送。
+- 滚动位置（`src/preload/core/webUiScroll.ts`）：切页前记下页面上 `scrollTop` 最大的元素（主滚动容器，按标签名、`className` 和同类元素里的序号定位，因为它会被重新挂载成新节点），换回原地址后在 3 秒内监听 DOM 变化，容器出现、或被换成新节点时就把 `scrollTop` 设回原值。内容不够高时浏览器只滚到能滚到的位置，之后不再追；3 秒到了或用户滚轮、按键、按下指针、触摸时停止，不和用户抢滚动。找不到容器就什么都不做，不记 warn。横向位置（选集横条）网页端自己保得住，不处理。
 - 网页端改版后切页方式可能失效，最坏结果是页面不更新；出错只记 warn，不向外抛出，不影响播放和进度回传。行为由 `tests/webUiRefresh.test.cjs` 在 happy-dom 里加载打包后的 preload、模拟主进程推送来测。
 
 ## 登录页
