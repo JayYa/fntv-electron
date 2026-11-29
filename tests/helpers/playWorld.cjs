@@ -88,4 +88,10 @@ function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails
     return world;
 }
 
-module.exports = { playInfo, listItem, fakeFnMedia, setup };
+function startupTimingLines(t) {
+    const lines = [];
+    t.mock.method(require('../../dest/modules/logger/index.js'), 'info', (...args) => lines.push(args.join(' ')));
+    return () => lines.filter((line) => line.startsWith('开播耗时'));
+}
+
+module.exports = { playInfo, listItem, fakeFnMedia, setup, startupTimingLines };

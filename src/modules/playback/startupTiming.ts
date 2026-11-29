@@ -9,11 +9,13 @@ const PHASE_NAMES: Record<StartupPhase, string> = {
 };
 
 export interface StartupTiming {
+    startsWith(itemGuid: string): void;
     reached(phase: StartupPhase): void;
     ended(): void;
 }
 
-export function startupTiming(itemGuid: string): StartupTiming {
+export function startupTiming(requestedItemGuid: string): StartupTiming {
+    let itemGuid = requestedItemGuid;
     const requestedAt = Date.now();
     const reached: string[] = [];
     let written = false;
@@ -29,6 +31,9 @@ export function startupTiming(itemGuid: string): StartupTiming {
     };
 
     return {
+        startsWith(startItemGuid) {
+            itemGuid = startItemGuid;
+        },
         reached(phase) {
             if (written) {
                 return;

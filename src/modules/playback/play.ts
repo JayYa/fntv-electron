@@ -33,24 +33,35 @@ export function createPlay(deps: PlayDeps): (request: PlayRequest, run: Playback
     return (request, run) => startPlayback(deps, request, run);
 }
 
-async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayRequest, run: PlaybackRun): Promise<void> {
-    log.info('Play movie event received id:', id, ' index:', sourceIndex, ' restart:', restart === true);
-    const timing = startupTiming(id);
+async function startPlayback(deps: PlayDeps, request: PlayRequest, run: PlaybackRun): Promise<void> {
+    log.info('Play movie event received id:', request.id, ' index:', request.sourceIndex, ' restart:', request.restart === true);
+    const timing = startupTiming(request.id);
+    let started = false;
+    try {
+        started = await launchPlayback(deps, request, run, timing);
+    } finally {
+        if (!started) {
+            timing.ended();
+        }
+    }
+}
 
+async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayRequest, run: PlaybackRun, timing: StartupTiming): Promise<boolean> {
     const { fnapi, openPlaybackSession } = await deps.connect();
 
     const response = await fnapi.getPlayInfo(id);
     if (!response.ok || !response.data) {
         log.error('获取播放信息失败:', failureMessage(response));
-        return;
+        return false;
     }
     const info = response.data;
     log.info('获取播放信息成功:', { guid: info.guid, type: info.type, parent_guid: info.parent_guid || '' });
+    timing.startsWith(info.guid);
 
     let playList = await buildPlayList(fnapi, info);
     if (playList.length === 0) {
         log.warn('播放列表为空');
-        return;
+        return false;
     }
 
     const currentIndex = playList.findIndex(item => item.itemGuid === info.guid);
@@ -80,12 +91,10 @@ async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayR
         loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
     });
     if (!player) {
-        return;
+        return false;
     }
 
-    if (!await run.start(player, () => player.playList(playList, currentIndex))) {
-        timing.ended();
-    }
+    return run.start(player, () => player.playList(playList, currentIndex));
 }
 
 async function buildPlayList(fnapi: PlayApi, info: PlayInfo): Promise<PlayItem[]> {

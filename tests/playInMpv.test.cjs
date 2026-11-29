@@ -4,7 +4,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const playbackState = require('../dest/modules/playback/playbackState.js');
 const { MpvPlayer } = require('../dest/modules/players/index.js');
 const { fakeMpvProcesses } = require('./helpers/fakeMpvProcess.cjs');
-const { setup } = require('./helpers/playWorld.cjs');
+const { setup, startupTimingLines } = require('./helpers/playWorld.cjs');
 
 function withMpvPlayer() {
     const processes = fakeMpvProcesses();
@@ -20,8 +20,7 @@ async function playInMpv(t, request) {
 }
 
 test('MPV starting to play episode 2 and then moving on to episode 3 logs one startup timing line for episode 2', async (t) => {
-    const lines = [];
-    t.mock.method(require('../dest/modules/logger/index.js'), 'info', (...args) => lines.push(args.join(' ')));
+    const timingLines = startupTimingLines(t);
     const { mpv } = await playInMpv(t, { id: 'ep-2' });
 
     for (const link of ['http://127.0.0.1:1234/ep-2', 'http://127.0.0.1:1234/ep-3']) {
@@ -31,9 +30,8 @@ test('MPV starting to play episode 2 and then moving on to episode 3 logs one st
     }
     await playbackState.stopPlaybackAndWait();
 
-    const timingLines = lines.filter((line) => line.startsWith('开播耗时'));
-    assert.equal(timingLines.length, 1);
-    assert.match(timingLines[0], /^开播耗时（播放项 ep-2）：MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
+    assert.equal(timingLines().length, 1);
+    assert.match(timingLines()[0], /^开播耗时（播放项 ep-2）：MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
 });
 
 test('closing MPV before episode 2 starts playing writes nothing but a requested restart', async (t) => {
