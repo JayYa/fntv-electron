@@ -28,7 +28,7 @@ release-please 把 scope 原样印成更新日志条目前的 `**scope:**` 前�
 
 - **模块**从这几个里选，和 3.5.0 起的更新日志分组一致：播放、MPV 播放器、登录与连接、登录页与设置、托盘、窗口、应用更新、日志。都不合适时可以加新模块，并同步改这份清单。依赖更新（Renovate、`update-mpv-archive.yml`）的标题由工具生成，不带模块。
 - **变化**写用户能看到的现象，不写内部术语（token、DOM 观察器、IPC 频道、模块名、文件名）。
-- Release PR 重新生成时会覆盖手工改过的 `CHANGELOG.md` 和 PR 描述，所以写法要定在 PR 标题这一层。已合并的标题写错了，在那个 PR 描述末尾加 `BEGIN_COMMIT_OVERRIDE` / `END_COMMIT_OVERRIDE` 块写正确的标题，再重跑 `main` 上最近一次 `release.yml` 的 push 运行。
+- Release PR 重新生成时会覆盖手工改过的 `CHANGELOG.md` 和 PR 描述，所以写法要定在 PR 标题这一层。已合并的标题写错了，在那个 PR 描述末尾加 `BEGIN_COMMIT_OVERRIDE` / `END_COMMIT_OVERRIDE` 块写正确的标题，末尾带上 `(#PR号)`，否则条目没有 PR 链接；再重跑 `main` 上最近一次 `release.yml` 的 push 运行。
 
 ## Consequences
 
