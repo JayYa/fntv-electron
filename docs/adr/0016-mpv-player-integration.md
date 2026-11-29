@@ -12,7 +12,8 @@ status: accepted
 - 加载播放列表时，MPV 最先报出的 `path` 是 `.m3u8` 播放列表文件本身，在播放列表项里找不到，直接忽略。
 - 从播放列表第 N 项开播时，加载前把 `playlist-start` 设为 N，`loadlist` 完成后（成功或失败）复原为 `auto`，MPV 直接打开第 N 项。不在加载后再设 `playlist-pos`：`loadlist` 会先打开第 1 项再切走，第 1 项白白被打开、续播跳转，还可能被当作离开而把它的播放进度写成 0。不调用 `node-mpv-2` 的 `jump(pos)` 也是同样的原因，它还会另开一条 `observeSocket`，先 `await setProperty('playlist-pos', pos)` 之后才注册 `data` 监听等待 `start-file` 与 `playback-restart`，容易错过事件；且它没有时间超时和连接关闭处理，也没有捕获连接回调里的异常，会导致 Promise 永久挂起或产生未处理拒绝。
 - `node-mpv-2` 的 `loadPlaylist` 在打开的项加载失败时，报错里的文件名取自 `playlist/0/filename`，总是第 1 项。从第 N 项开播时，`mpvProcess.ts` 改用 `playlist/N/filename`。
-- 续播跳转在播放项开始后每 10ms 调一次 `seekTo`，直到 MPV 接受：播放源还没加载好时 MPV 拒绝跳转。最多重试 30 秒，留给 MPV 加载播放源；超过就当续播失败，只记日志，MPV 从头播放，不发 ERROR。MPV 切到别的播放项（`path` 又变了，包括切走再切回）后旧的那轮重试立即停止，否则上一项的续播位置会跳到新播放项上。
+- 一次播放开头那一项的续播位置随 `loadPlaylist` 交给适配器，适配器在 `loadlist` 前把 MPV 的 `start` 设为这个秒数，MPV 直接从续播位置开流，不先从起点打开再跳转；这一项不发跳转。续播位置为 0（接近片尾、从头播放、没有播放进度）时不设 `start`。`loadlist` 完成后（MPV 报出 `file-loaded` 或 `end-file`，成功或失败）适配器先复原 `playlist-start`，再把 `start` 复原为 `none`（`--start` 的默认值），之后切到的项不继承。MPV 在发出 `file-loaded` 之后、进入播放循环之前读 `start`，这段时间不处理客户端命令，所以收到 `file-loaded` 再复原不会抢在这一项读 `start` 之前；在 `start-file` 时复原就太早了，打开播放源期间 MPV 会处理命令。MPV 0.28 起 `start` 才接受 `none`，更老的版本拒绝时改设 `0`，之后切到的项开头多一次跳到 0 秒。
+- 之后自动或手动切到的项（包括切走再切回开头那一项）仍靠跳转续播：播放项开始后每 250ms 调一次 `seekTo`，直到 MPV 接受：播放源还没加载好时 MPV 拒绝跳转。最多重试 30 秒，留给 MPV 加载播放源；超过就当续播失败，只记日志，MPV 从头播放，不发 ERROR。MPV 切到别的播放项（`path` 又变了，包括切走再切回）后旧的那轮重试立即停止，否则上一项的续播位置会跳到新播放项上。
 
 ## 字幕名称
 
@@ -39,6 +40,7 @@ status: accepted
 
 `node-mpv-2` 本身的行为，适配器据此补齐：
 
+- 没有指定 `ipc_command` 时库在每次 `start()` 前执行 `mpv --version`，只为判断 IPC 参数叫 `--input-ipc-server`（MPV 0.17 起）还是 `--input-unix-socket`，每次播放多起一个进程。构造时传 `ipc_command: '--input-ipc-server'`，最低支持 MPV 0.17；附带 MPV 是 v0.42。`patches/` 给库的类型补上这个选项。
 - `auto_restart` 默认开启：MPV 崩溃（退出码 4）后库先在后台重启一个 MPV，再发 `crashed`，重启出来的 MPV 不属于任何一次播放。构造时传 `auto_restart: false`。
 - 退出码不是 0 或 4（包括被信号终止）时库什么事件都不发。
 - `quit()` 和库自己的 `close` 处理都会摘掉子进程的全部 `close`、`error` 监听，所以适配器监听的是 `exit`，kill 前重新挂上 `error` 监听，`kill()` 发不出信号时不成为未捕获异常。

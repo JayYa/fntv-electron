@@ -50,13 +50,14 @@ test('closing MPV before episode 2 starts playing writes nothing but a requested
     }
 });
 
-test('closing MPV after it seeked episode 2 to where it was left, but before it started playing, writes nothing', async (t) => {
+test('closing MPV after it opened episode 2 where it was left, but before it started playing, writes nothing', async (t) => {
     const { world, mpv } = await playInMpv(t, { id: 'ep-2' });
     mpv.emitSeek(600);
     await delay(0);
     await playbackState.stopPlaybackAndWait();
 
-    assert.deepEqual(mpv.seeks, [600]);
+    assert.deepEqual(mpv.startPositions, [600]);
+    assert.deepEqual(mpv.seeks, []);
     assert.deepEqual(world.fnMedia.writes, []);
 });
 

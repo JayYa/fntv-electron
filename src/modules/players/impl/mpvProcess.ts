@@ -20,7 +20,7 @@ export interface MpvPlaybackInfo {
 export interface MpvProcess {
     start(): Promise<void>;
     stop(): void;
-    loadPlaylist(file: string, startIndex: number): Promise<void>;
+    loadPlaylist(file: string, startIndex: number, startSeconds: number): Promise<void>;
     setProperty(property: string, value: string | number | boolean): Promise<void>;
     seekTo(seconds: number): Promise<void>;
     addSubtitles(file: string, title: string): Promise<void>;
@@ -58,6 +58,7 @@ class NodeMpvProcess implements MpvProcess {
             binary: options.binary.length > 0 ? options.binary : undefined,
             socket: this.ipcSocket.path,
             auto_restart: false,
+            ipc_command: '--input-ipc-server',
         }, [...options.args]);
         this.forwardEvents();
     }
@@ -88,16 +89,32 @@ class NodeMpvProcess implements MpvProcess {
         this.kill();
     }
 
-    async loadPlaylist(file: string, startIndex: number): Promise<void> {
+    async loadPlaylist(file: string, startIndex: number, startSeconds: number): Promise<void> {
         this.ensureRunning();
-        await this.mpv.setProperty('playlist-start', startIndex);
+        if (startSeconds > 0) {
+            await this.mpv.setProperty('start', String(startSeconds));
+        }
         try {
+            await this.mpv.setProperty('playlist-start', startIndex);
             await this.mpv.loadPlaylist(file, 'replace');
         } catch (error) {
             throw await this.namingStartItem(error, startIndex);
         } finally {
             await this.mpv.setProperty('playlist-start', 'auto').catch((error: unknown) => {
                 log.debug('复原 playlist-start 失败:', error);
+            });
+            if (startSeconds > 0) {
+                await this.restoreStart();
+            }
+        }
+    }
+
+    private async restoreStart(): Promise<void> {
+        try {
+            await this.mpv.setProperty('start', 'none');
+        } catch {
+            await this.mpv.setProperty('start', '0').catch((error: unknown) => {
+                log.debug('复原 start 失败:', error);
             });
         }
     }

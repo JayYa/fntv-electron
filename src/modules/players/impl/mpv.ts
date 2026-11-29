@@ -18,7 +18,7 @@ import { MpvProcess } from './mpvProcess';
 
 const PROGRESS_INTERVAL_MS = 15000;
 const SEEK_TIMEOUT_MS = 30000;
-const SEEK_RETRY_DELAY_MS = 10;
+const SEEK_RETRY_DELAY_MS = 250;
 const NO_ITEM: PlayStatusData = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
 
 export class MpvPlayer implements Player {
@@ -34,6 +34,7 @@ export class MpvPlayer implements Player {
     private itemGeneration = 0;
     private startupItemGuid: string | null = null;
     private startupPhase: StartupPhase | null = null;
+    private openedAtStartItemGuid: string | null = null;
 
     constructor(config: Config) {
         this.config = {
@@ -120,8 +121,10 @@ export class MpvPlayer implements Player {
         await fs.promises.writeFile(this.playlistFilePath, this.generateM3U8Playlist(infos), 'utf-8');
         log.debug(`生成播放列表文件: ${this.playlistFilePath}，共 ${infos.length} 项`);
 
+        const startSeconds = this.config.resumePosition(this.playlistItems[pos]);
+        this.openedAtStartItemGuid = infos[pos].itemGuid;
         log.info(`从播放列表第 ${pos + 1} 项开播（共 ${infos.length} 项）: ${infos[pos].title}`);
-        await mpv.loadPlaylist(this.playlistFilePath, pos);
+        await mpv.loadPlaylist(this.playlistFilePath, pos, startSeconds);
         log.debug(`播放列表加载完成，当前播放: ${infos[pos].title}`);
     }
 
@@ -235,9 +238,8 @@ export class MpvPlayer implements Player {
             log.debug('设置窗口标题失败:', err);
         });
 
-        const position = this.config.resumePosition(currentItem);
-        if (position > 0) {
-            void this.seekWithRetry(mpv, position, generation);
+        if (!this.openedAtStart(currentItem)) {
+            this.resumeBySeeking(mpv, currentItem, generation);
         }
 
         this.config.loadSubtitles(currentItem.itemGuid)
@@ -250,6 +252,19 @@ export class MpvPlayer implements Player {
                 });
             })
             .catch(err => log.warn('获取字幕失败:', err instanceof Error ? err.message : String(err)));
+    }
+
+    private openedAtStart(item: PlayItem): boolean {
+        const openedAtStart = item.itemGuid === this.openedAtStartItemGuid;
+        this.openedAtStartItemGuid = null;
+        return openedAtStart;
+    }
+
+    private resumeBySeeking(mpv: MpvProcess, item: PlayItem, generation: number): void {
+        const position = this.config.resumePosition(item);
+        if (position > 0) {
+            void this.seekWithRetry(mpv, position, generation);
+        }
     }
 
     private handleSeek(seconds: number): void {
