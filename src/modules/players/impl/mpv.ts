@@ -11,10 +11,10 @@ import {
     PlayItem,
     Player,
     PlayerEvent,
-    StartupPhase,
 } from '../types';
 import * as log from '../../logger';
 import { MpvProcess } from './mpvProcess';
+import { MpvStartup } from './mpvStartup';
 
 const PROGRESS_INTERVAL_MS = 15000;
 const SEEK_TIMEOUT_MS = 30000;
@@ -32,9 +32,7 @@ export class MpvPlayer implements Player {
     private stopRequested = false;
     private abandoned = false;
     private itemGeneration = 0;
-    private startupItemGuid: string | null = null;
-    private startupPhase: StartupPhase | null = null;
-    private openedAtStartItemGuid: string | null = null;
+    private readonly startup = new MpvStartup((phase) => this.emitEvent(EventType.STARTUP, { phase }));
 
     constructor(config: Config) {
         this.config = {
@@ -74,7 +72,7 @@ export class MpvPlayer implements Player {
             onExit: (code) => this.handleExit(code),
         });
         this.process = mpv;
-        this.startupItemGuid = infos[pos]?.itemGuid ?? null;
+        this.startup.begin(infos[pos]?.itemGuid ?? null);
 
         try {
             await mpv.start();
@@ -85,7 +83,7 @@ export class MpvPlayer implements Player {
             }
             return false;
         }
-        this.advanceStartup([null], StartupPhase.MPV_READY);
+        this.startup.mpvReady();
 
         try {
             await this.loadPlaylistItems(mpv, infos, pos);
@@ -122,7 +120,7 @@ export class MpvPlayer implements Player {
         log.debug(`生成播放列表文件: ${this.playlistFilePath}，共 ${infos.length} 项`);
 
         const startSeconds = this.config.resumePosition(this.playlistItems[pos]);
-        this.openedAtStartItemGuid = infos[pos].itemGuid;
+        this.startup.openingAtResumePosition(infos[pos].itemGuid);
         log.info(`从播放列表第 ${pos + 1} 项开播（共 ${infos.length} 项）: ${infos[pos].title}`);
         await mpv.loadPlaylist(this.playlistFilePath, pos, startSeconds);
         log.debug(`播放列表加载完成，当前播放: ${infos[pos].title}`);
@@ -198,31 +196,12 @@ export class MpvPlayer implements Player {
         }
 
         if (property === 'video-out-params' && value !== null && value !== undefined) {
-            this.advanceStartup([StartupPhase.ITEM_LOADING], StartupPhase.FIRST_FRAME);
+            this.startup.firstFrame();
         }
 
         if (property === 'core-idle' && value === false) {
-            this.advanceStartup([StartupPhase.ITEM_LOADING, StartupPhase.FIRST_FRAME], StartupPhase.PLAYING);
+            this.startup.playing();
         }
-    }
-
-    private advanceStartup(from: (StartupPhase | null)[], phase: StartupPhase): void {
-        if (this.startupItemGuid === null || !from.includes(this.startupPhase)) {
-            return;
-        }
-        this.startupPhase = phase;
-        if (phase === StartupPhase.PLAYING) {
-            this.startupItemGuid = null;
-        }
-        this.emitEvent(EventType.STARTUP, { phase });
-    }
-
-    private startupItemLoading(itemGuid: string): void {
-        if (itemGuid !== this.startupItemGuid) {
-            this.startupItemGuid = null;
-            return;
-        }
-        this.advanceStartup([StartupPhase.MPV_READY], StartupPhase.ITEM_LOADING);
     }
 
     private startItem(mpv: MpvProcess, mpvPath: string): void {
@@ -232,13 +211,13 @@ export class MpvPlayer implements Player {
             log.debug('path changed: 不是播放列表里的播放项:', mpvPath);
             return;
         }
-        this.startupItemLoading(currentItem.itemGuid);
+        this.startup.itemLoading(currentItem.itemGuid);
 
         mpv.setProperty('force-media-title', this.getTitle(currentItem)).catch(err => {
             log.debug('设置窗口标题失败:', err);
         });
 
-        if (!this.openedAtStart(currentItem)) {
+        if (!this.startup.consumeOpenedAtResumePosition(currentItem.itemGuid)) {
             this.resumeBySeeking(mpv, currentItem, generation);
         }
 
@@ -252,12 +231,6 @@ export class MpvPlayer implements Player {
                 });
             })
             .catch(err => log.warn('获取字幕失败:', err instanceof Error ? err.message : String(err)));
-    }
-
-    private openedAtStart(item: PlayItem): boolean {
-        const openedAtStart = item.itemGuid === this.openedAtStartItemGuid;
-        this.openedAtStartItemGuid = null;
-        return openedAtStart;
     }
 
     private resumeBySeeking(mpv: MpvProcess, item: PlayItem, generation: number): void {
