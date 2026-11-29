@@ -101,6 +101,33 @@ test('subscribers are notified once the exit progress report has finished', asyn
     assert.deepEqual(notified, ['ended']);
 });
 
+test('subscribers are notified once the exit progress report has failed', async (t) => {
+    const notified = [];
+    t.after(onPlaybackEnded(() => notified.push('ended')));
+
+    const session = beginRun(playback);
+    const report = deferred();
+    session.ended(report.promise.then(() => { throw new Error('offline'); }));
+    await settle();
+    assert.deepEqual(notified, []);
+
+    report.resolve();
+    await settle();
+    assert.deepEqual(notified, ['ended']);
+});
+
+test('subscribers are notified when the player fails to start playing', async (t) => {
+    const notified = [];
+    t.after(onPlaybackEnded(() => notified.push('ended')));
+
+    await runPlayback(async (run) => {
+        await run.start({ stop: () => {} }, () => Promise.resolve(false));
+    });
+    await settle();
+
+    assert.deepEqual(notified, ['ended']);
+});
+
 test('a playback that ends twice notifies subscribers only once', async (t) => {
     const notified = [];
     t.after(onPlaybackEnded(() => notified.push('ended')));

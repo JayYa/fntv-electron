@@ -12,6 +12,7 @@ import { proxy } from './common/proxy';
 import { removeLegacyProxySecret } from './common/legacyProxySecret';
 import { platformBehavior } from '../public/platform';
 import { initQuitCoordinator } from '../modules/quit/quitCoordinator';
+import { onPlaybackEnded } from '../modules/playback/playbackState';
 
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -57,6 +58,7 @@ if (!gotTheLock) {
             await startProxy();
 
             mainWindow.start({ showBalloon: showTrayBalloon, downloadProgress: getUpdateChecker().downloadProgress });
+            onPlaybackEnded(() => mainWindow.refreshWebUi());
 
             app.on('second-instance', () => mainWindow.show());
 

@@ -7,6 +7,7 @@ import {
     REQUEST_CALLERS,
     type RequestChannel,
     type Result,
+    type Endpoint,
     mayCall,
 } from '../../public/ipcChannels';
 import { isLoginPage } from '../common/loginPage';
@@ -29,7 +30,7 @@ export const noPayload = (raw: unknown): undefined => {
     return undefined;
 };
 
-function callerOf(event: IpcMainInvokeEvent, deps: IpcDeps): 'loginPage' | 'webUi' | null {
+function callerOf(event: IpcMainInvokeEvent, deps: IpcDeps): Endpoint | null {
     if (!deps.isMainWindow(event.sender)) return null;
     return isLoginPage(event) ? 'loginPage' : 'webUi';
 }
@@ -64,6 +65,12 @@ export function registerChannels(handlers: ChannelHandlers, deps: IpcDeps): void
     }
 }
 
-export function push<C extends PushChannel>(webContents: WebContents, channel: C, payload: Pushes[C]): void {
-    webContents.send(channel, payload);
+type PushArgs<C extends PushChannel> = Pushes[C] extends undefined ? [] : [payload: Pushes[C]];
+
+export function push<C extends PushChannel>(webContents: WebContents, channel: C, ...[payload]: PushArgs<C>): void {
+    if (payload === undefined) {
+        webContents.send(channel);
+    } else {
+        webContents.send(channel, payload);
+    }
 }

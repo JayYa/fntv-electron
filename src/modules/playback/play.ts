@@ -26,7 +26,6 @@ export interface PlayDeps {
         openPlaybackSession(itemGuids: string[]): Promise<PlaybackUrl>;
     }>;
     launchPlayer(options: PlayerOptions): Player | undefined;
-    onAbnormalExit(): Promise<void>;
 }
 
 export function createPlay(deps: PlayDeps): (request: PlayRequest, run: PlaybackRun) => Promise<void> {
@@ -74,7 +73,7 @@ async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayR
     }));
 
     const player = deps.launchPlayer({
-        onEvent: eventHandler(deps, fnapi, run),
+        onEvent: eventHandler(fnapi, run),
         resumePosition,
         loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
     });
@@ -202,7 +201,7 @@ async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<v
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(deps: PlayDeps, fnapi: PlayApi, run: PlaybackRun) {
+function eventHandler(fnapi: PlayApi, run: PlaybackRun) {
     const enqueue = createWriteQueue();
 
     return async (...[type, data]: PlayerEvent) => {
@@ -229,7 +228,7 @@ function eventHandler(deps: PlayDeps, fnapi: PlayApi, run: PlaybackRun) {
                 break;
 
             case EventType.EXIT:
-                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(deps, fnapi, data) }));
+                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(fnapi, data) }));
                 break;
 
             default:
@@ -247,10 +246,9 @@ function exitWriteKind(event: PlayExitData): WriteKind {
     return isAbnormalExit(event) ? 'other' : 'final';
 }
 
-async function handleExit(deps: PlayDeps, fnapi: PlayApi, event: PlayExitData): Promise<void> {
+async function handleExit(fnapi: PlayApi, event: PlayExitData): Promise<void> {
     if (isAbnormalExit(event)) {
         log.error(`播放器异常退出 (code ${event.code})`);
-        await deps.onAbnormalExit();
         return;
     }
 

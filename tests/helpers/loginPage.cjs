@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { isFnId } = require('../../dest/public/fnId.js');
-const { isPushChannel, mayCall } = require('../../dest/public/ipcChannels.js');
+const { mayCall, mayReceive } = require('../../dest/public/ipcChannels.js');
 
 const LOGIN_DIR = path.join(__dirname, '..', '..', 'resource', 'login');
 
@@ -110,7 +110,7 @@ function openLoginPage() {
             });
         },
         on(channel, listener) {
-            assert.ok(isPushChannel(channel), `the main process pushes nothing on ${channel}`);
+            assert.ok(mayReceive(channel, 'loginPage'), `the main process pushes nothing to the login page on ${channel}`);
             pageListeners.set(channel, listener);
         },
         off() {},

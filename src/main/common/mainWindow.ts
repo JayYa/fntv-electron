@@ -9,7 +9,6 @@ import type { DownloadProgress } from '../../modules/updater/inAppUpdate';
 import { closeBehaviorMenuItem, followCloseBehavior, type ShowTrayBalloon } from './closeBehavior';
 import { push } from '../ipc/adapter';
 import { isLoginPageUrl } from './loginPage';
-import { checkLibraryPageUrl } from './utils';
 import { WEB_UI_SESSION_PARTITION } from './webUiSession';
 import { DisplayLayout, Rect, WindowPlacement, loadWindowPlacement, saveWindowPlacement } from './windowState';
 
@@ -189,11 +188,9 @@ export const mainWindow = {
         current().close();
     },
 
-    reloadWebUi(): void {
-        const window = current();
-        if (checkLibraryPageUrl(window.webContents.getURL() || '')) return;
-        log.info('刷新当前窗口');
-        window.webContents.reloadIgnoringCache();
+    refreshWebUi(): void {
+        if (!started || started.isDestroyed()) return;
+        push(started.webContents, 'web-ui-refresh');
     },
 
     closeBehaviorMenuItem(): { label: string; click: () => Promise<void> } {

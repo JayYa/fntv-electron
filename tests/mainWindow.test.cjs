@@ -99,17 +99,26 @@ test('using the main window before it is started fails at once', (t) => {
     assert.throws(() => env.mainWindow.show(), /主窗口还没有启动/);
 });
 
-test('reloading the web UI leaves a library page alone so the user keeps their place', (t) => {
+test('refreshing the web UI pushes it to the main window without reloading the page', (t) => {
     const env = setup(t);
     const window = env.start();
+    window.webContents.url = 'https://nas.example:5667/v/tv/season/1';
 
-    window.webContents.url = 'https://nas.example:5667/v/library/1';
-    env.mainWindow.reloadWebUi();
+    env.mainWindow.refreshWebUi();
+
+    assert.deepEqual(window.webContents.sent, [{ channel: 'web-ui-refresh', data: undefined }]);
     assert.equal(window.webContents.reloads, 0);
+});
 
-    window.webContents.url = 'https://nas.example:5667/v/movie/1';
-    env.mainWindow.reloadWebUi();
-    assert.equal(window.webContents.reloads, 1);
+test('refreshing the web UI does nothing when the main window is missing or destroyed', (t) => {
+    const env = setup(t);
+    assert.doesNotThrow(() => env.mainWindow.refreshWebUi());
+
+    const window = env.start();
+    window.destroyed = true;
+    env.mainWindow.refreshWebUi();
+
+    assert.deepEqual(window.webContents.sent, []);
 });
 
 test('the taskbar progress bar follows the download percent and clears when the download ends', (t) => {
