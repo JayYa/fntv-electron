@@ -104,12 +104,8 @@ export class MpvPlayer implements Player {
         await fs.promises.writeFile(this.playlistFilePath, this.generateM3U8Playlist(infos), 'utf-8');
         log.debug(`生成播放列表文件: ${this.playlistFilePath}，共 ${infos.length} 项`);
 
-        await mpv.loadPlaylist(this.playlistFilePath);
-
-        if (pos > 0) {
-            this.switchToItem(pos);
-            await mpv.setProperty('playlist-pos', pos);
-        }
+        log.info(`从播放列表第 ${pos + 1} 项开播（共 ${infos.length} 项）: ${infos[pos].title}`);
+        await mpv.loadPlaylist(this.playlistFilePath, pos);
         log.debug(`播放列表加载完成，当前播放: ${infos[pos].title}`);
     }
 

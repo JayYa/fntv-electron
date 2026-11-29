@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { createPlay } = require('../dest/modules/playback/play.js');
 const playbackState = require('../dest/modules/playback/playbackState.js');
 const { EventType } = require('../dest/modules/players/types.js');
+const { MpvPlayer } = require('../dest/modules/players/index.js');
+const { fakeMpvProcesses } = require('./helpers/fakeMpvProcess.cjs');
 
 const settle = () => new Promise(setImmediate);
 
@@ -75,7 +77,7 @@ class FakePlayer {
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect } = {}) {
+function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, newPlayer = (options) => new FakePlayer(options) } = {}) {
     const world = { fnMedia, players: [], proxyItems: [] };
     const play = createPlay({
         connect: connect ?? (async () => ({
@@ -87,7 +89,7 @@ function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect } = {}) {
         })),
         launchPlayer: (options) => {
             if (!mpvFound) return undefined;
-            const player = new FakePlayer(options);
+            const player = newPlayer(options);
             world.players.push(player);
             return player;
         },
@@ -392,6 +394,28 @@ test('the playback run ends right away when MPV is not found or play info is una
     await noInfo.play({ id: 'ep-2' });
     assert.equal(playbackState.isPlaying(), false);
     assert.deepEqual(noInfo.players, []);
+});
+
+function withMpvPlayer() {
+    const processes = fakeMpvProcesses();
+    return { processes, newPlayer: (options) => new MpvPlayer({ createMpvProcess: processes.createMpvProcess, ...options }) };
+}
+
+test('playing from the second episode in MPV writes nothing for the first episode', async (t) => {
+    const cases = [
+        [false, [['savePlayRecord', 'ep-2', 600]]],
+        [true, [['savePlayRecord', 'ep-2', 0], ['savePlayRecord', 'ep-2', 0]]],
+    ];
+    for (const [restart, expectedWrites] of cases) {
+        const mpv = withMpvPlayer();
+        const world = setup(t, { newPlayer: mpv.newPlayer });
+        await world.play({ id: 'ep-2', restart });
+        await settle();
+        await playbackState.stopPlaybackAndWait();
+
+        assert.deepEqual(mpv.processes.last().opened, ['http://127.0.0.1:1234/ep-2']);
+        assert.deepEqual(world.fnMedia.writes, expectedWrites);
+    }
 });
 
 test('without a valid current login the play request fails and the playback run ends', async (t) => {

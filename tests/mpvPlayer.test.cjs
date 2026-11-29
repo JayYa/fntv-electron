@@ -43,16 +43,15 @@ async function startPlaying(t, items, overrides) {
 
 const types = (events) => events.map(({ type }) => type);
 
-function holdPlaylistPos() {
+function holdPlaylistLoad() {
     let markRequested;
     let release;
     const requested = new Promise((resolve) => { markRequested = resolve; });
-    const onSetProperty = (property) => {
-        if (property !== 'playlist-pos') return Promise.resolve();
+    const onLoadPlaylist = () => {
         markRequested();
         return new Promise((resolve) => { release = resolve; });
     };
-    return { onSetProperty, requested, release: () => release() };
+    return { onLoadPlaylist, requested, release: () => release() };
 }
 
 test('stopping before MPV finishes starting fails the play request and reports nothing', async (t) => {
@@ -91,13 +90,13 @@ test('stopping the player reports its exit only once MPV has exited, with the la
 });
 
 test('stopping while the playlist is still loading lets MPV start and reports its exit once it has exited', async (t) => {
-    const heldPos = holdPlaylistPos();
-    const { player, events } = newPlayer(t, { mpvOptions: { onSetProperty: heldPos.onSetProperty } });
+    const heldLoad = holdPlaylistLoad();
+    const { player, events } = newPlayer(t, { mpvOptions: { onLoadPlaylist: heldLoad.onLoadPlaylist } });
 
     const playing = player.playList(twoItems(), 1);
-    await heldPos.requested;
+    await heldLoad.requested;
     player.stop();
-    heldPos.release();
+    heldLoad.release();
 
     assert.equal(await playing, true);
     await delay(10);
@@ -165,8 +164,6 @@ test('an item starting seeks to the position the caller gives for it, with its l
         },
     });
 
-    mpv.emitProperty('path', items[0].playLink);
-    mpv.path = items[0].playLink;
     mpv.emitTimePosition(600);
     await delay(0);
     mpv.emitProperty('path', items[1].playLink);
@@ -186,7 +183,7 @@ test('subtitles the caller loads for an item are added to MPV', async (t) => {
     mpv.emitProperty('path', items[1].playLink);
     await delay(0);
 
-    assert.deepEqual(mpv.subtitles, ['/tmp/item-2.zh@1.srt']);
+    assert.deepEqual(mpv.subtitles, ['/tmp/item 1.zh@1.srt', '/tmp/item-2.zh@1.srt']);
 });
 
 test('a path that is not a play item in the playlist is ignored', async (t) => {
@@ -195,6 +192,8 @@ test('a path that is not a play item in the playlist is ignored', async (t) => {
         resumePosition: (item) => { asked.push(item.itemGuid); return 0; },
         loadSubtitles: async (itemGuid) => { asked.push(itemGuid); return []; },
     });
+    await delay(0);
+    asked.length = 0;
 
     mpv.emitProperty('path', 'C:\\Temp\\mpv_playlist_1.m3u8');
     mpv.path = 'C:\\Temp\\mpv_playlist_1.m3u8';
@@ -205,9 +204,9 @@ test('a path that is not a play item in the playlist is ignored', async (t) => {
     assert.deepEqual(events, []);
 });
 
-test('playList waits for playlist-pos to be set before resolving when starting past the first item', async (t) => {
-    const heldPos = holdPlaylistPos();
-    const { player, processes } = newPlayer(t, { mpvOptions: { onSetProperty: heldPos.onSetProperty } });
+test('playList resolves only once MPV has loaded the item it starts at', async (t) => {
+    const heldLoad = holdPlaylistLoad();
+    const { player } = newPlayer(t, { mpvOptions: { onLoadPlaylist: heldLoad.onLoadPlaylist } });
 
     let settled = false;
     const playing = player.playList(twoItems(), 1).then((ok) => {
@@ -215,20 +214,41 @@ test('playList waits for playlist-pos to be set before resolving when starting p
         return ok;
     });
 
-    await heldPos.requested;
+    await heldLoad.requested;
     await delay(10);
     assert.equal(settled, false);
-    assert.deepEqual(processes.last().properties, [['playlist-pos', 1]]);
 
-    heldPos.release();
+    heldLoad.release();
     assert.equal(await playing, true);
 });
 
+test('starting past the first item opens only that item and ends no play item', async (t) => {
+    const items = [...twoItems(), { ...twoItems()[1], itemGuid: 'item-3', playLink: 'http://127.0.0.1:1234/api/v1/playvideo/item-3' }];
+    const asked = [];
+    const { player, events, processes } = newPlayer(t, {
+        resumePosition: (item) => { asked.push(item.itemGuid); return 0; },
+        loadSubtitles: async (itemGuid) => { asked.push(`subtitles ${itemGuid}`); return []; },
+    });
+
+    assert.equal(await player.playList(items, 2), true);
+    const mpv = processes.last();
+    await delay(10);
+
+    assert.deepEqual(mpv.opened, [items[2].playLink]);
+    assert.deepEqual(asked, ['item-3', 'subtitles item-3']);
+    assert.deepEqual(events, []);
+});
+
+test('starting at the first item of a one-item playlist opens that item', async (t) => {
+    const { events, mpv } = await startPlaying(t, [playItem]);
+
+    assert.deepEqual(mpv.opened, [playItem.playLink]);
+    assert.deepEqual(events, []);
+});
+
 test('a playlist that fails to load after MPV started stops MPV and reports one error and nothing more', async (t) => {
-    const onSetProperty = (property) => (
-        property === 'playlist-pos' ? Promise.reject(new Error('invalid playlist-pos')) : Promise.resolve()
-    );
-    const { player, events, processes } = newPlayer(t, { mpvOptions: { onSetProperty } });
+    const onLoadPlaylist = () => Promise.reject(new Error('loadlist failed'));
+    const { player, events, processes } = newPlayer(t, { mpvOptions: { onLoadPlaylist } });
 
     assert.equal(await player.playList(twoItems(), 1), false);
     const mpv = processes.last();
@@ -236,7 +256,7 @@ test('a playlist that fails to load after MPV started stops MPV and reports one 
     player.stop();
 
     assert.equal(mpv.exited, true);
-    assert.deepEqual(events, [{ type: ply.EventType.ERROR, data: { message: 'invalid playlist-pos' } }]);
+    assert.deepEqual(events, [{ type: ply.EventType.ERROR, data: { message: 'loadlist failed' } }]);
 });
 
 test('the playlist the caller passes in is left unchanged while MPV reports progress', async (t) => {

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter, once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -266,4 +267,32 @@ test('MPV whose process fails while playing keeps playing and nothing escapes as
 
     assert.equal(hasExited(child), false);
     assert.deepEqual(reported, []);
+});
+
+test('loading a playlist from a given item has MPV start it there, then restores playlist-start', async (t) => {
+    const commands = [];
+    const spawned = useFakeChildProcess(t, (t, child) => listenOnIpc(t, child, (command) => {
+        if (['set_property', 'loadlist'].includes(command[0])) commands.push(command);
+        if (command[0] === 'loadlist') {
+            setImmediate(() => {
+                child.sendEvent({ event: 'start-file', playlist_entry_id: 2 });
+                child.sendEvent({ event: 'file-loaded' });
+            });
+        }
+        return 'success';
+    }));
+    const { mpv } = newMpvProcess(t, spawned);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpv-playlist-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const playlist = path.join(dir, 'playlist.m3u8');
+    fs.writeFileSync(playlist, '#EXTM3U\nhttp://127.0.0.1/1\nhttp://127.0.0.1/2\n');
+
+    assert.equal(await startWithin(mpv), 'started');
+    await mpv.loadPlaylist(playlist, 1);
+
+    assert.deepEqual(commands, [
+        ['set_property', 'playlist-start', 1],
+        ['loadlist', playlist, 'replace'],
+        ['set_property', 'playlist-start', 'auto'],
+    ]);
 });
