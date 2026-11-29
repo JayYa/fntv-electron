@@ -43,6 +43,18 @@ async function startPlaying(t, items, overrides) {
 
 const types = (events) => events.map(({ type }) => type);
 
+function holdPlaylistPos() {
+    let markRequested;
+    let release;
+    const requested = new Promise((resolve) => { markRequested = resolve; });
+    const onSetProperty = (property) => {
+        if (property !== 'playlist-pos') return Promise.resolve();
+        markRequested();
+        return new Promise((resolve) => { release = resolve; });
+    };
+    return { onSetProperty, requested, release: () => release() };
+}
+
 test('stopping before MPV finishes starting fails the play request and reports nothing', async (t) => {
     const { player, events } = newPlayer(t, { mpvOptions: { startPending: true } });
 
@@ -79,16 +91,13 @@ test('stopping the player reports its exit only once MPV has exited, with the la
 });
 
 test('stopping while the playlist is still loading lets MPV start and reports its exit once it has exited', async (t) => {
-    let resolvePos;
-    const onSetProperty = (property) => (
-        property === 'playlist-pos' ? new Promise((resolve) => { resolvePos = resolve; }) : Promise.resolve()
-    );
-    const { player, events } = newPlayer(t, { mpvOptions: { onSetProperty } });
+    const heldPos = holdPlaylistPos();
+    const { player, events } = newPlayer(t, { mpvOptions: { onSetProperty: heldPos.onSetProperty } });
 
     const playing = player.playList(twoItems(), 1);
-    await delay(10);
+    await heldPos.requested;
     player.stop();
-    resolvePos();
+    heldPos.release();
 
     assert.equal(await playing, true);
     await delay(10);
@@ -197,11 +206,8 @@ test('a path that is not a play item in the playlist is ignored', async (t) => {
 });
 
 test('playList waits for playlist-pos to be set before resolving when starting past the first item', async (t) => {
-    let resolvePos;
-    const onSetProperty = (property) => (
-        property === 'playlist-pos' ? new Promise((resolve) => { resolvePos = resolve; }) : Promise.resolve()
-    );
-    const { player, processes } = newPlayer(t, { mpvOptions: { onSetProperty } });
+    const heldPos = holdPlaylistPos();
+    const { player, processes } = newPlayer(t, { mpvOptions: { onSetProperty: heldPos.onSetProperty } });
 
     let settled = false;
     const playing = player.playList(twoItems(), 1).then((ok) => {
@@ -209,11 +215,12 @@ test('playList waits for playlist-pos to be set before resolving when starting p
         return ok;
     });
 
-    await delay(20);
+    await heldPos.requested;
+    await delay(10);
     assert.equal(settled, false);
     assert.deepEqual(processes.last().properties, [['playlist-pos', 1]]);
 
-    resolvePos();
+    heldPos.release();
     assert.equal(await playing, true);
 });
 
