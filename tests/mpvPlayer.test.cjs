@@ -1,49 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { fakeMpvProcesses } = require('./helpers/fakeMpvProcess.cjs');
 const ply = require('../dest/modules/players/index.js');
-
-const playItem = {
-    itemGuid: 'item-1',
-    title: 'Episode 1',
-    playLink: 'http://127.0.0.1/stream',
-    ts: 0,
-    duration: 100,
-};
-
-function playlistOf(itemGuids) {
-    return itemGuids.map((itemGuid) => ({
-        ...playItem,
-        itemGuid,
-        playLink: `http://127.0.0.1:1234/api/v1/playvideo/${encodeURIComponent(itemGuid)}?session=s`,
-        duration: 1500,
-    }));
-}
-
-const twoItems = () => playlistOf(['item 1', 'item-2']);
-const threeItems = () => playlistOf(['item 1', 'item-2', 'item-3']);
-
-function newPlayer(t, { mpvOptions, ...overrides } = {}) {
-    const processes = fakeMpvProcesses(mpvOptions);
-    const events = [];
-    const startup = [];
-    const player = new ply.MpvPlayer({
-        createMpvProcess: processes.createMpvProcess,
-        onEvent: (type, data) => (type === ply.EventType.STARTUP ? startup.push(data.phase) : events.push({ type, data })),
-        resumePosition: () => 0,
-        loadSubtitles: async () => [],
-        ...overrides,
-    });
-    t.after(() => player.stop());
-    return { player, events, startup, processes };
-}
-
-async function startPlaying(t, items, overrides) {
-    const started = newPlayer(t, overrides);
-    assert.equal(await started.player.playList(items, 0), true);
-    return { ...started, mpv: started.processes.last() };
-}
+const { playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers } = require('./helpers/mpvPlayerWorld.cjs');
 
 const types = (events) => events.map(({ type }) => type);
 
@@ -221,9 +180,10 @@ test('an item starting seeks to the position the caller gives for it, with its l
 
     mpv.emitTimePosition(600);
     await delay(0);
+    const advance = useMockTimers(t);
     mpv.emitProperty('path', items[1].playLink);
     mpv.emitProperty('path', items[0].playLink);
-    await delay(300);
+    await advance(300);
 
     assert.deepEqual(asked, [['item 1', 0], ['item-2', 0], ['item 1', 600]]);
     assert.deepEqual(mpv.seeks, [600]);
@@ -356,23 +316,14 @@ function moveOn(mpv, item, pos) {
 test('MPV moving on to the next item seeks to the position the caller gives for that item', async (t) => {
     const items = twoItems();
     const { mpv } = await startPlaying(t, items, resumeItem2At300);
+    const advance = useMockTimers(t);
 
     moveOn(mpv, items[1], 1);
-    await delay(300);
+    await advance(300);
 
     assert.deepEqual(mpv.startPositions, [600]);
     assert.deepEqual(mpv.seeks, [300]);
 });
-
-function useMockTimers(t) {
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-    return async (ms) => {
-        for (let elapsed = 0; elapsed < ms; elapsed += 50) {
-            t.mock.timers.tick(50);
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-    };
-}
 
 test('a resume seek MPV rejects at first is retried every 250ms until MPV accepts it, once', async (t) => {
     const items = twoItems();
@@ -421,45 +372,4 @@ test('a resume seek MPV keeps rejecting is given up after 30 seconds', async (t)
     assert.ok(attemptsAtLimit > attemptsBeforeLimit);
     assert.equal(mpv.seekAttempts, attemptsAtLimit);
     assert.deepEqual(types(events), []);
-});
-
-const { MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING } = ply.StartupPhase;
-const videoOutput = (w, h) => ({ w, h, pixelformat: 'yuv420p' });
-
-test('a play reports its startup phases for the item it starts at in order, once each, and none for later items', async (t) => {
-    const items = threeItems();
-    const { player, startup, processes } = newPlayer(t, {
-        mpvOptions: { onLoadPlaylist: () => processes.last().emitProperty('video-out-params', videoOutput(960, 480)) },
-    });
-    assert.equal(await player.playList(items, 1), true);
-    const mpv = processes.last();
-
-    for (const index of [1, 1, 2]) {
-        mpv.emitProperty('path', items[index].playLink);
-        mpv.emitProperty('video-out-params', videoOutput(1920, 1080));
-        mpv.emitProperty('core-idle', true);
-        mpv.emitProperty('core-idle', false);
-    }
-
-    assert.deepEqual(startup, [MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING]);
-});
-
-test('startup phases stop once MPV moves on from the item it starts at before that item plays', async (t) => {
-    const items = twoItems();
-    const { startup, mpv } = await startPlaying(t, items);
-
-    mpv.emitProperty('playlist-pos', 1);
-    mpv.emitProperty('path', items[1].playLink);
-    mpv.emitProperty('video-out-params', videoOutput(1920, 1080));
-    mpv.emitProperty('core-idle', false);
-
-    assert.deepEqual(startup, [MPV_READY, ITEM_LOADING]);
-});
-
-test('MPV that fails to start reports no startup phase', async (t) => {
-    const { player, startup } = newPlayer(t, { mpvOptions: { startError: new Error('spawn EACCES') } });
-
-    assert.equal(await player.playList([playItem], 0), false);
-
-    assert.deepEqual(startup, []);
 });
