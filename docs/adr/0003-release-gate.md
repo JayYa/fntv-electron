@@ -22,6 +22,14 @@ release-please 在 push 到 `main` 时维护 Release PR，版本号和 `CHANGELO
 
 仓库设置只允许 squash，提交标题取 PR 标题、正文留空，进入 `main` 的只有 PR 标题。用合并提交时，release-please 会把合并提交正文里的 PR 标题和 PR 里的每个提交都收录，同一改动出现两次。所以 PR 标题就是 changelog 条目，`feat`、`fix`、`perf` 的标题要写用户看到的变化。只改内部实现、用户感觉不到时用 `refactor` 或 `chore`，它们不进 changelog；CI、构建、测试方面的改动用 `ci`、`build`、`test`，不进 release，`feat`、`fix`、`perf` 搭配 scope `ci`、`build`、`test`、`tests` 时 `scripts/check-commit-message.cjs` 会拒绝；一个 PR 里两种改动都有时，标题按用户能看到的那部分写。
 
+### 发布类型的标题
+
+release-please 把 scope 原样印成更新日志条目前的 `**scope:**` 前缀，没有选项隐藏，所以 `feat`、`fix`、`perf` 不带 scope，`scripts/check-commit-message.cjs` 拒绝带 scope 的这三种类型（依赖 PR 也一样）。标题写成 `类型: 模块：用户看到的变化`，例如 `fix: 播放：切到下一集时，上一集的进度不再记到下一集上`。
+
+- **模块**从这几个里选，和 3.5.0 起的更新日志分组一致：播放、MPV 播放器、登录与连接、登录页与设置、托盘、窗口、应用更新、日志。都不合适时可以加新模块，并同步改这份清单。依赖更新（Renovate、`update-mpv-archive.yml`）的标题由工具生成，不带模块。
+- **变化**写用户能看到的现象，不写内部术语（token、DOM 观察器、IPC 频道、模块名、文件名）。
+- Release PR 重新生成时会覆盖手工改过的 `CHANGELOG.md` 和 PR 描述，所以写法要定在 PR 标题这一层。已合并的标题写错了，在那个 PR 描述末尾加 `BEGIN_COMMIT_OVERRIDE` / `END_COMMIT_OVERRIDE` 块写正确的标题，再重跑 `main` 上最近一次 `release.yml` 的 push 运行。
+
 ## Consequences
 
 冒烟测试失败时 Release 停在 draft，tag 已经打了。先看失败目标的 `smoke-<目标>` artifact：

@@ -55,3 +55,7 @@
 
 - 产品名用官方写法：Windows、macOS、Linux、PotPlayer、Anime4K、NAS。说播放器时写 MPV，只有命令才写 `mpv`。
 - 文件名、路径和配置项放进行内代码。
+
+## PR 标题
+
+- `feat`、`fix`、`perf` 的 PR 标题会原样成为更新日志条目。核对它是否写成 `类型: 模块：用户看到的变化`：模块取自 `docs/adr/0003-release-gate.md` 的清单，变化是用户能看到的现象，不带内部术语。scope 由 `scripts/check-commit-message.cjs` 拦，这里不用查。

@@ -6,3 +6,4 @@ pnpm-lock.yaml -agent-authored
 package-lock.json -agent-authored
 dest/** -agent-authored
 third_party/** -agent-authored
+CHANGELOG.md -agent-authored

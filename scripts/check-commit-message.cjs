@@ -6,6 +6,7 @@ const CONVENTIONAL = new RegExp(`^(${TYPES.join('|')})(\\([A-Za-z0-9._/-]+\\))?!
 const RELEASE_TYPES = ['feat', 'fix', 'perf'];
 const INTERNAL_SCOPES = ['ci', 'build', 'test', 'tests'];
 const RELEASE_WITH_INTERNAL_SCOPE = new RegExp(`^(${RELEASE_TYPES.join('|')})\\((${INTERNAL_SCOPES.join('|')})\\)!?:`, 'i');
+const RELEASE_WITH_SCOPE = new RegExp(`^(${RELEASE_TYPES.join('|')})\\([^)]+\\)!?:`);
 const GENERATED = /^(Merge |Revert "|(fixup|squash|amend)! )/;
 
 function subjectOf(message) {
@@ -25,7 +26,7 @@ function report(subject, where) {
 
 function hint() {
     console.error([
-        '格式：type(scope): 描述，scope 可省略。',
+        '格式：type(scope): 描述；feat、fix、perf 不带 scope，其它类型 scope 可省略。',
         `type：${TYPES.join('、')}。`,
         'feat、fix、perf 的描述会进入用户可见的更新日志，写成用户能看懂的话（docs/adr/0003-release-gate.md）。',
     ].join('\n'));
@@ -45,6 +46,15 @@ function main(args) {
         console.error([
             `${RELEASE_TYPES.join('、')} 不能搭配 scope ${INTERNAL_SCOPES.join('、')}：这些改动不进 release，`,
             '改用 ci:、build:、test: 或 chore: 类型（release-please-config.json 里是 hidden），例如 ci: 新增 Check 汇总 job。',
+        ].join('\n'));
+        return 1;
+    }
+    if (RELEASE_WITH_SCOPE.test(subject)) {
+        const where = args[0] === '-' ? '标题' : '提交信息';
+        console.error(`${where}的 ${RELEASE_TYPES.join('、')} 带了 scope：${JSON.stringify(subject)}`);
+        console.error([
+            'release-please 会把 scope 原样印成更新日志里的 **scope:** 前缀。',
+            '去掉 scope，模块写进描述：feat: 播放：MPV 播放结束后刷新观看状态（docs/adr/0003-release-gate.md）。',
         ].join('\n'));
         return 1;
     }

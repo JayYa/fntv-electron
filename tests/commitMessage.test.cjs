@@ -19,13 +19,14 @@ function checkMessageFile(t, message) {
     return spawnSync(process.execPath, [script, file], { encoding: 'utf8' });
 }
 
-test('conventional titles with and without scope are accepted', () => {
+test('conventional titles are accepted, internal types with or without scope', () => {
     for (const title of [
-        'feat(player): 详情页播放键改用 MPV',
+        'feat: 播放：详情页播放键改用 MPV',
         'fix: 修复托盘菜单不刷新',
-        'perf(media): 减少海报重复加载',
-        'feat(playTarget)!: 移除旧路由标记',
+        'perf: 减少海报重复加载',
+        'feat!: 移除旧路由标记',
         'chore(main): release 2.7.0',
+        'refactor(preload): 共用详情路由识别',
     ]) {
         assert.equal(checkTitle(title).status, 0, title);
     }
@@ -55,24 +56,37 @@ test('release types with a CI, build or test scope are rejected in titles and co
     }
 });
 
-test('internal types and user-facing scopes stay allowed', () => {
+test('internal types keep their scopes', () => {
     for (const title of [
         'ci: 新增 pnpm run check 作为统一验证入口',
         'build: 删除 packaging 缓存链',
         'test: 三平台未打包启动检查',
         'chore(ci): 更新 action 版本',
         'ci(test): 调整超时',
-        'fix(deps): update all non-major dependencies',
-        'feat(deps)!: 升级 Electron 到 45',
-        'fix(builder): 安装包图标',
-        'feat(player): 详情页播放键改用 MPV',
     ]) {
         assert.equal(checkTitle(title).status, 0, title);
     }
 });
 
+test('release types with any scope are rejected because release-please prints it as a changelog prefix', (t) => {
+    for (const title of [
+        'feat(playback): MPV 播放结束后刷新网页端',
+        'fix(preload): 换页后的详情页播放键照常接管',
+        'perf(media): 减少海报重复加载',
+        'fix(deps): update all non-major dependencies',
+        'feat(deps)!: 升级 Electron 到 45',
+    ]) {
+        const result = checkTitle(title);
+        assert.equal(result.status, 1, title);
+        assert.match(result.stderr, /\*\*scope:\*\*/, title);
+        assert.match(result.stderr, /feat: 播放：/, title);
+        assert.equal(checkMessageFile(t, `${title}
+`).status, 1, title);
+    }
+});
+
 test('commit-msg hook reads the first non-comment line', (t) => {
-    const message = '# Please enter the commit message\n\nfix(updater): 下载代理默认关闭\n\n正文\n';
+    const message = '# Please enter the commit message\n\nfix: 下载代理默认关闭\n\n正文\n';
 
     assert.equal(checkMessageFile(t, message).status, 0);
 });
