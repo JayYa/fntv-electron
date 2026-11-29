@@ -1,5 +1,22 @@
 # 更新日志
 
+## [3.6.0](https://github.com/JayYa/fntv-electron/compare/v3.5.0...v3.6.0) (2026-11-29)
+
+
+### 新功能
+
+* 播放：MPV 播放结束后刷新网页端播放进度和观看状态 ([#364](https://github.com/JayYa/fntv-electron/issues/364)) ([0718425](https://github.com/JayYa/fntv-electron/commit/0718425208ddb154bb660aded71f6c6d7d5e9b08))
+
+
+### 问题修复
+
+* 播放：从非首集开播不再先打开第 1 集，也不再把第 1 集的播放进度写成 0 ([#377](https://github.com/JayYa/fntv-electron/issues/377)) ([e61bb0d](https://github.com/JayYa/fntv-electron/commit/e61bb0dbc6c3be1e5c2c46b5f03539bf5f130191))
+
+
+### 性能优化
+
+* 播放：续播直接从进度位置开流，启动 MPV 时少起一个进程 ([#378](https://github.com/JayYa/fntv-electron/issues/378)) ([4f4e8ce](https://github.com/JayYa/fntv-electron/commit/4f4e8ced8efb23ffbcaf679ac3568af4e8f7dbc4))
+
 ## [3.5.0](https://github.com/JayYa/fntv-electron/compare/v3.4.0...v3.5.0) (2026-11-28)
 
 
