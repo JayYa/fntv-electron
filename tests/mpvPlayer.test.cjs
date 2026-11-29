@@ -12,14 +12,17 @@ const playItem = {
     duration: 100,
 };
 
-function twoItems() {
-    return ['item 1', 'item-2'].map((itemGuid) => ({
+function playlistOf(itemGuids) {
+    return itemGuids.map((itemGuid) => ({
         ...playItem,
         itemGuid,
         playLink: `http://127.0.0.1:1234/api/v1/playvideo/${encodeURIComponent(itemGuid)}?session=s`,
         duration: 1500,
     }));
 }
+
+const twoItems = () => playlistOf(['item 1', 'item-2']);
+const threeItems = () => playlistOf(['item 1', 'item-2', 'item-3']);
 
 function newPlayer(t, { mpvOptions, ...overrides } = {}) {
     const processes = fakeMpvProcesses(mpvOptions);
@@ -92,14 +95,14 @@ test('stopping the player reports its exit only once MPV has exited, with the la
 
 const noItem = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
 
-test('stopping before the current item has started playing reports the exit without a play item', async (t) => {
+test('a resume seek before the current item has started playing reports no progress, and stopping reports the exit without a play item', async (t) => {
     const { player, events, mpv } = await startPlaying(t, twoItems());
     mpv.emitSeek(600);
 
     player.stop();
     await delay(10);
 
-    assert.deepEqual(events.filter(({ type }) => type === ply.EventType.EXIT), [{
+    assert.deepEqual(events, [{
         type: ply.EventType.EXIT,
         data: { code: 0, status: noItem },
     }]);
@@ -121,7 +124,7 @@ test('an item MPV moves on from before it started playing ends no play item, eve
 });
 
 test('an item that started playing, then one MPV leaves before it starts: only the first ends, and the exit has no play item', async (t) => {
-    const items = [...twoItems(), { ...twoItems()[1], itemGuid: 'item-3', playLink: 'http://127.0.0.1:1234/api/v1/playvideo/item-3' }];
+    const items = threeItems();
     const { player, events, mpv } = await startPlaying(t, items);
     mpv.emitTimePosition(1400);
     await delay(0);
@@ -244,14 +247,14 @@ test('a path that is not a play item in the playlist is ignored', async (t) => {
         loadSubtitles: async (itemGuid) => { asked.push(itemGuid); return []; },
     });
     await delay(0);
-    asked.length = 0;
+    const askedForPlaylistStart = [...asked];
 
     mpv.emitProperty('path', 'C:\\Temp\\mpv_playlist_1.m3u8');
     mpv.path = 'C:\\Temp\\mpv_playlist_1.m3u8';
     mpv.emitTimePosition(5);
     await delay(0);
 
-    assert.deepEqual(asked, []);
+    assert.deepEqual(asked, askedForPlaylistStart);
     assert.deepEqual(events, []);
 });
 
@@ -274,7 +277,7 @@ test('playList resolves only once MPV has loaded the item it starts at', async (
 });
 
 test('starting past the first item opens only that item and ends no play item', async (t) => {
-    const items = [...twoItems(), { ...twoItems()[1], itemGuid: 'item-3', playLink: 'http://127.0.0.1:1234/api/v1/playvideo/item-3' }];
+    const items = threeItems();
     const asked = [];
     const { player, events, processes } = newPlayer(t, {
         resumePosition: (item) => { asked.push(item.itemGuid); return 0; },

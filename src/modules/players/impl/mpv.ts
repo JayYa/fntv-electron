@@ -43,10 +43,12 @@ export class MpvPlayer implements Player {
         return { ...this.globalStatus };
     }
 
+    private currentItemStarted(): boolean {
+        return this.globalStatus.itemGuid.length > 0 && this.globalStatus.itemGuid === this.startedItemGuid;
+    }
+
     private leavingStatus(): PlayStatusData {
-        const status = this.statusSnapshot();
-        const started = status.itemGuid.length > 0 && status.itemGuid === this.startedItemGuid;
-        return started ? status : { ...NO_ITEM };
+        return this.currentItemStarted() ? this.statusSnapshot() : { ...NO_ITEM };
     }
 
     private updateGlobalStatus(status: PlayStatusData): void {
@@ -223,7 +225,9 @@ export class MpvPlayer implements Player {
 
         this.saveCurrentItemStatus(st);
         this.updateGlobalStatus(st);
-        this.emitEvent(EventType.PROGRESS, st);
+        if (this.currentItemStarted()) {
+            this.emitEvent(EventType.PROGRESS, st);
+        }
     }
 
     private async seekWithRetry(mpv: MpvProcess, position: number, generation: number): Promise<void> {

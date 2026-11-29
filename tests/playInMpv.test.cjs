@@ -19,7 +19,7 @@ async function playInMpv(t, request) {
     return { world, mpv: mpv.processes.last() };
 }
 
-test('closing MPV before the second episode starts playing writes nothing but a requested restart', async (t) => {
+test('closing MPV before episode 2 starts playing writes nothing but a requested restart', async (t) => {
     const cases = [
         [false, []],
         [true, [['savePlayRecord', 'ep-2', 0]]],
@@ -31,6 +31,16 @@ test('closing MPV before the second episode starts playing writes nothing but a 
         assert.deepEqual(mpv.opened, ['http://127.0.0.1:1234/ep-2']);
         assert.deepEqual(world.fnMedia.writes, expectedWrites);
     }
+});
+
+test('closing MPV after it seeked episode 2 to where it was left, but before it started playing, writes nothing', async (t) => {
+    const { world, mpv } = await playInMpv(t, { id: 'ep-2' });
+    mpv.emitSeek(600);
+    await delay(0);
+    await playbackState.stopPlaybackAndWait();
+
+    assert.deepEqual(mpv.seeks, [600]);
+    assert.deepEqual(world.fnMedia.writes, []);
 });
 
 test('closing MPV after the episode started playing writes progress and where it was left, and near the end marks it watched', async (t) => {
