@@ -73,15 +73,18 @@ function exit(child, code, signal) {
 
 function useFakeChildProcess(t, startUp = listenOnIpc) {
     const spawned = [];
+    spawned.executed = [];
     const childProcess = {
-        exec(_command, _options, callback) {
+        exec(command, _options, callback) {
+            spawned.executed.push(command);
             setImmediate(() => callback(null, 'mpv 0.40.0', ''));
         },
         spawn(_binary, args) {
             const child = new EventEmitter();
+            child.args = args;
             child.stdout = new EventEmitter();
             child.stderr = new EventEmitter();
-            child.socketPath = args.find((arg) => arg.startsWith('--input-ipc-server=')).split('=')[1];
+            child.socketPath = args.find((arg) => /^--input-[a-z-]+=/.test(arg)).split('=')[1];
             child.exitCode = null;
             child.signalCode = null;
             child.killed = false;
@@ -120,6 +123,17 @@ function startWithin(mpv, ms = 3000) {
         delay(ms).then(() => 'still starting'),
     ]);
 }
+
+test('starting MPV spawns one process, runs no mpv --version, and names its IPC socket with --input-ipc-server', async (t) => {
+    const spawned = useFakeChildProcess(t);
+    const { mpv } = newMpvProcess(t, spawned);
+
+    assert.equal(await startWithin(mpv), 'started');
+
+    assert.deepEqual(spawned.executed, []);
+    assert.equal(spawned.length, 1);
+    assert.deepEqual(spawned[0].args.filter((arg) => arg.startsWith('--input-')), [`--input-ipc-server=${spawned[0].socketPath}`]);
+});
 
 const exited = (code) => ['exit', code, { socketFileLeft: false }];
 
@@ -280,15 +294,18 @@ function writePlaylist(t) {
     return playlist;
 }
 
-function mpvLoadingPlaylist(t, { loads, commands = [] }) {
+function mpvLoadingPlaylist(t, { loads, commands = [], answer = () => 'success' }) {
     const spawned = useFakeChildProcess(t, (t, child) => listenOnIpc(t, child, (command) => {
         if (['set_property', 'loadlist'].includes(command[0])) commands.push(command);
         if (command[0] === 'loadlist') {
             setImmediate(() => {
                 child.sendEvent({ event: 'start-file', playlist_entry_id: 2 });
-                child.sendEvent({ event: loads ? 'file-loaded' : 'end-file' });
+                const loaded = loads ? 'file-loaded' : 'end-file';
+                commands.push(['event', loaded]);
+                child.sendEvent({ event: loaded });
             });
         }
+        if (command[0] === 'set_property') return answer(command);
         const entry = command[0] === 'get_property' && /^playlist\/(\d+)\/filename$/.exec(command[1]);
         if (entry) return { error: 'success', data: playlistLinks[Number(entry[1])] };
         return 'success';
@@ -302,13 +319,58 @@ test('loading a playlist from a given item has MPV start it there, then restores
     const playlist = writePlaylist(t);
 
     assert.equal(await startWithin(mpv), 'started');
-    await mpv.loadPlaylist(playlist, 1);
+    await mpv.loadPlaylist(playlist, 1, 0);
 
     assert.deepEqual(commands, [
         ['set_property', 'playlist-start', 1],
         ['loadlist', playlist, 'replace'],
+        ['event', 'file-loaded'],
         ['set_property', 'playlist-start', 'auto'],
     ]);
+});
+
+test('loading a playlist from a position has MPV open the start item there, then restores start once that item has loaded', async (t) => {
+    const commands = [];
+    const mpv = mpvLoadingPlaylist(t, { loads: true, commands });
+    const playlist = writePlaylist(t);
+
+    assert.equal(await startWithin(mpv), 'started');
+    await mpv.loadPlaylist(playlist, 1, 1234);
+
+    assert.deepEqual(commands, [
+        ['set_property', 'start', '1234'],
+        ['set_property', 'playlist-start', 1],
+        ['loadlist', playlist, 'replace'],
+        ['event', 'file-loaded'],
+        ['set_property', 'playlist-start', 'auto'],
+        ['set_property', 'start', 'none'],
+    ]);
+});
+
+test('MPV older than 0.28, which rejects start=none, has start restored to 0', async (t) => {
+    const commands = [];
+    const rejectsNone = (command) => (command[1] === 'start' && command[2] === 'none' ? 'invalid parameter' : 'success');
+    const mpv = mpvLoadingPlaylist(t, { loads: true, commands, answer: rejectsNone });
+    const playlist = writePlaylist(t);
+
+    assert.equal(await startWithin(mpv), 'started');
+    await mpv.loadPlaylist(playlist, 0, 1234);
+
+    assert.deepEqual(commands.filter((command) => command[1] === 'start').slice(-2), [
+        ['set_property', 'start', 'none'],
+        ['set_property', 'start', '0'],
+    ]);
+});
+
+test('a start item MPV cannot load still has start restored', async (t) => {
+    const commands = [];
+    const mpv = mpvLoadingPlaylist(t, { loads: false, commands });
+    const playlist = writePlaylist(t);
+
+    assert.equal(await startWithin(mpv), 'started');
+    await assert.rejects(mpv.loadPlaylist(playlist, 1, 1234));
+
+    assert.deepEqual(commands.at(-1), ['set_property', 'start', 'none']);
 });
 
 test('a playlist whose start item MPV cannot load fails naming that item', async (t) => {
@@ -316,8 +378,25 @@ test('a playlist whose start item MPV cannot load fails naming that item', async
     const playlist = writePlaylist(t);
 
     assert.equal(await startWithin(mpv), 'started');
-    const error = await mpv.loadPlaylist(playlist, 1).then(() => null, (reason) => reason);
+    const error = await mpv.loadPlaylist(playlist, 1, 0).then(() => null, (reason) => reason);
 
     assert.equal(error?.verbose, 'Unable to load file or stream');
     assert.deepEqual(error?.arguments, ['http://127.0.0.1/2']);
+});
+
+test('MPV that has started is already observing its video output and whether its playback core is idle', async (t) => {
+    const observed = [];
+    const spawned = useFakeChildProcess(t, (t, child) => listenOnIpc(t, child, (command) => {
+        if (command[0] === 'observe_property') observed.push(command[2]);
+        return 'success';
+    }));
+    const { mpv, reported } = newMpvProcess(t, spawned);
+
+    assert.equal(await startWithin(mpv), 'started');
+    spawned[0].sendEvent({ event: 'property-change', name: 'core-idle', data: false });
+    await waitUntil(() => reported.length > 0);
+
+    assert.ok(observed.includes('video-out-params'));
+    assert.ok(observed.includes('core-idle'));
+    assert.deepEqual(reported, [['property', 'core-idle', false]]);
 });

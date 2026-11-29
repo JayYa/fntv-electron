@@ -1,3 +1,16 @@
+diff --git a/index.d.ts b/index.d.ts
+index e63dd64a51c1178e7bf73df2cc14d10e42e1695b..af04f13f2c3e33b3e2174e8ebba77d6151b7dbe3 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -19,6 +19,8 @@ interface NodeMpvOptions {
+ 	time_update?: number;
+ 	// Path to mpv binary
+ 	binary?: string;
++	// IPC command line option, skips 'mpv --version'
++	ipc_command?: '--input-ipc-server' | '--input-unix-socket';
+ }
+ 
+ /*interface NodeMpvError {
 diff --git a/lib/ipcInterface/_events.js b/lib/ipcInterface/_events.js
 index 5598464e2da438ea7f9634147b1f293da3788645..8190e49b0d39aaa7ecca27b6eba41008de6467f7 100644
 --- a/lib/ipcInterface/_events.js

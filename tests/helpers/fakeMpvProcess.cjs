@@ -7,6 +7,7 @@ class FakeMpvProcess {
         this.path = '';
         this.properties = [];
         this.playlists = [];
+        this.startPositions = [];
         this.opened = [];
         this.seeks = [];
         this.seekAttempts = 0;
@@ -78,9 +79,10 @@ class FakeMpvProcess {
         return Promise.resolve(run());
     }
 
-    loadPlaylist(file, startIndex = 0) {
+    loadPlaylist(file, startIndex, startSeconds) {
         return this.command(async () => {
             this.playlists.push(file);
+            this.startPositions.push(startSeconds);
             await this.options.onLoadPlaylist?.();
             const links = fs.readFileSync(file, 'utf-8').split('\n').filter((line) => line && !line.startsWith('#'));
             this.path = links[startIndex];

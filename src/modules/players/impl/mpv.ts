@@ -14,10 +14,11 @@ import {
 } from '../types';
 import * as log from '../../logger';
 import { MpvProcess } from './mpvProcess';
+import { MpvStartup } from './mpvStartup';
 
 const PROGRESS_INTERVAL_MS = 15000;
 const SEEK_TIMEOUT_MS = 30000;
-const SEEK_RETRY_DELAY_MS = 10;
+const SEEK_RETRY_DELAY_MS = 250;
 const NO_ITEM: PlayStatusData = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
 
 export class MpvPlayer implements Player {
@@ -31,6 +32,7 @@ export class MpvPlayer implements Player {
     private stopRequested = false;
     private abandoned = false;
     private itemGeneration = 0;
+    private readonly startup = new MpvStartup((phase) => this.emitEvent(EventType.STARTUP, { phase }));
 
     constructor(config: Config) {
         this.config = {
@@ -70,6 +72,7 @@ export class MpvPlayer implements Player {
             onExit: (code) => this.handleExit(code),
         });
         this.process = mpv;
+        this.startup.begin(infos[pos]?.itemGuid ?? null);
 
         try {
             await mpv.start();
@@ -80,6 +83,7 @@ export class MpvPlayer implements Player {
             }
             return false;
         }
+        this.startup.mpvReady();
 
         try {
             await this.loadPlaylistItems(mpv, infos, pos);
@@ -115,8 +119,10 @@ export class MpvPlayer implements Player {
         await fs.promises.writeFile(this.playlistFilePath, this.generateM3U8Playlist(infos), 'utf-8');
         log.debug(`生成播放列表文件: ${this.playlistFilePath}，共 ${infos.length} 项`);
 
+        const startSeconds = this.config.resumePosition(this.playlistItems[pos]);
+        this.startup.openingAtResumePosition(infos[pos].itemGuid);
         log.info(`从播放列表第 ${pos + 1} 项开播（共 ${infos.length} 项）: ${infos[pos].title}`);
-        await mpv.loadPlaylist(this.playlistFilePath, pos);
+        await mpv.loadPlaylist(this.playlistFilePath, pos, startSeconds);
         log.debug(`播放列表加载完成，当前播放: ${infos[pos].title}`);
     }
 
@@ -188,6 +194,14 @@ export class MpvPlayer implements Player {
         if (property === 'path' && typeof value === 'string') {
             this.startItem(mpv, value);
         }
+
+        if (property === 'video-out-params' && value !== null && value !== undefined) {
+            this.startup.firstFrame();
+        }
+
+        if (property === 'core-idle' && value === false) {
+            this.startup.playing();
+        }
     }
 
     private startItem(mpv: MpvProcess, mpvPath: string): void {
@@ -197,14 +211,14 @@ export class MpvPlayer implements Player {
             log.debug('path changed: 不是播放列表里的播放项:', mpvPath);
             return;
         }
+        this.startup.itemLoading(currentItem.itemGuid);
 
         mpv.setProperty('force-media-title', this.getTitle(currentItem)).catch(err => {
             log.debug('设置窗口标题失败:', err);
         });
 
-        const position = this.config.resumePosition(currentItem);
-        if (position > 0) {
-            void this.seekWithRetry(mpv, position, generation);
+        if (!this.startup.consumeOpenedAtResumePosition(currentItem.itemGuid)) {
+            this.resumeBySeeking(mpv, currentItem, generation);
         }
 
         this.config.loadSubtitles(currentItem.itemGuid)
@@ -217,6 +231,13 @@ export class MpvPlayer implements Player {
                 });
             })
             .catch(err => log.warn('获取字幕失败:', err instanceof Error ? err.message : String(err)));
+    }
+
+    private resumeBySeeking(mpv: MpvProcess, item: PlayItem, generation: number): void {
+        const position = this.config.resumePosition(item);
+        if (position > 0) {
+            void this.seekWithRetry(mpv, position, generation);
+        }
     }
 
     private handleSeek(seconds: number): void {

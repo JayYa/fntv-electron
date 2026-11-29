@@ -1,48 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { fakeMpvProcesses } = require('./helpers/fakeMpvProcess.cjs');
 const ply = require('../dest/modules/players/index.js');
-
-const playItem = {
-    itemGuid: 'item-1',
-    title: 'Episode 1',
-    playLink: 'http://127.0.0.1/stream',
-    ts: 0,
-    duration: 100,
-};
-
-function playlistOf(itemGuids) {
-    return itemGuids.map((itemGuid) => ({
-        ...playItem,
-        itemGuid,
-        playLink: `http://127.0.0.1:1234/api/v1/playvideo/${encodeURIComponent(itemGuid)}?session=s`,
-        duration: 1500,
-    }));
-}
-
-const twoItems = () => playlistOf(['item 1', 'item-2']);
-const threeItems = () => playlistOf(['item 1', 'item-2', 'item-3']);
-
-function newPlayer(t, { mpvOptions, ...overrides } = {}) {
-    const processes = fakeMpvProcesses(mpvOptions);
-    const events = [];
-    const player = new ply.MpvPlayer({
-        createMpvProcess: processes.createMpvProcess,
-        onEvent: (type, data) => events.push({ type, data }),
-        resumePosition: () => 0,
-        loadSubtitles: async () => [],
-        ...overrides,
-    });
-    t.after(() => player.stop());
-    return { player, events, processes };
-}
-
-async function startPlaying(t, items, overrides) {
-    const started = newPlayer(t, overrides);
-    assert.equal(await started.player.playList(items, 0), true);
-    return { ...started, mpv: started.processes.last() };
-}
+const { playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers } = require('./helpers/mpvPlayerWorld.cjs');
 
 const types = (events) => events.map(({ type }) => type);
 
@@ -220,9 +180,10 @@ test('an item starting seeks to the position the caller gives for it, with its l
 
     mpv.emitTimePosition(600);
     await delay(0);
+    const advance = useMockTimers(t);
     mpv.emitProperty('path', items[1].playLink);
     mpv.emitProperty('path', items[0].playLink);
-    await delay(50);
+    await advance(300);
 
     assert.deepEqual(asked, [['item 1', 0], ['item-2', 0], ['item 1', 600]]);
     assert.deepEqual(mpv.seeks, [600]);
@@ -327,43 +288,81 @@ test('the playlist the caller passes in is left unchanged while MPV reports prog
     assert.deepEqual(items, before);
 });
 
-const resumeItem1At600 = { resumePosition: (item) => (item.itemGuid === 'item 1' ? 600 : 0) };
+test('the item a play starts at opens at the position the caller gives for it, with no seek', async (t) => {
+    const { mpv } = await startPlaying(t, twoItems(), { resumePosition: (item) => (item.itemGuid === 'item 1' ? 600 : 0) });
+    await delay(50);
 
-test('a resume seek MPV rejects at first is retried until MPV accepts it, once', async (t) => {
+    assert.deepEqual(mpv.startPositions, [600]);
+    assert.equal(mpv.seekAttempts, 0);
+});
+
+test('the item a play starts at opens with no start position when the caller gives 0 for it', async (t) => {
+    const { mpv } = await startPlaying(t, twoItems(), { resumePosition: (item) => (item.itemGuid === 'item 1' ? 0 : 300) });
+    await delay(50);
+
+    assert.deepEqual(mpv.startPositions, [0]);
+    assert.equal(mpv.seekAttempts, 0);
+});
+
+const resumeAt = (positions) => ({ resumePosition: (item) => positions[item.itemGuid] ?? 0 });
+const resumeItem2At300 = resumeAt({ 'item 1': 600, 'item-2': 300 });
+
+function moveOn(mpv, item, pos) {
+    mpv.path = item.playLink;
+    mpv.emitProperty('playlist-pos', pos);
+    mpv.emitProperty('path', item.playLink);
+}
+
+test('MPV moving on to the next item seeks to the position the caller gives for that item', async (t) => {
     const items = twoItems();
-    const { mpv } = await startPlaying(t, items, { ...resumeItem1At600, mpvOptions: { seekFailures: 3 } });
+    const { mpv } = await startPlaying(t, items, resumeItem2At300);
+    const advance = useMockTimers(t);
 
-    mpv.emitProperty('path', items[0].playLink);
-    await delay(200);
+    moveOn(mpv, items[1], 1);
+    await advance(300);
 
-    assert.deepEqual(mpv.seeks, [600]);
+    assert.deepEqual(mpv.startPositions, [600]);
+    assert.deepEqual(mpv.seeks, [300]);
+});
+
+test('a resume seek MPV rejects at first is retried every 250ms until MPV accepts it, once', async (t) => {
+    const items = twoItems();
+    const { mpv } = await startPlaying(t, items, { ...resumeItem2At300, mpvOptions: { seekFailures: 3 } });
+    const advance = useMockTimers(t);
+
+    moveOn(mpv, items[1], 1);
+    await advance(950);
+    assert.equal(mpv.seekAttempts, 3);
+    await advance(100);
+
+    assert.equal(mpv.seekAttempts, 4);
+    assert.deepEqual(mpv.seeks, [300]);
+    await advance(1000);
+    assert.equal(mpv.seekAttempts, 4);
 });
 
 test('a resume seek still being retried stops once MPV moves on to another play item', async (t) => {
-    const items = twoItems();
-    const { mpv } = await startPlaying(t, items, { ...resumeItem1At600, mpvOptions: { seekFailures: Infinity } });
+    const items = threeItems();
+    const { mpv } = await startPlaying(t, items, { ...resumeItem2At300, mpvOptions: { seekFailures: Infinity } });
+    const advance = useMockTimers(t);
 
-    mpv.emitProperty('path', items[0].playLink);
-    await delay(50);
-    mpv.emitProperty('path', items[1].playLink);
+    moveOn(mpv, items[1], 1);
+    await advance(600);
+    moveOn(mpv, items[2], 2);
+    const attemptsWhenMovedOn = mpv.seekAttempts;
     mpv.seekFailures = 0;
-    await delay(50);
+    await advance(1000);
 
+    assert.equal(mpv.seekAttempts, attemptsWhenMovedOn);
     assert.deepEqual(mpv.seeks, []);
 });
 
 test('a resume seek MPV keeps rejecting is given up after 30 seconds', async (t) => {
     const items = twoItems();
-    const { events, mpv } = await startPlaying(t, items, { ...resumeItem1At600, mpvOptions: { seekFailures: Infinity } });
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-    const advance = async (ms) => {
-        for (let elapsed = 0; elapsed < ms; elapsed += 10) {
-            t.mock.timers.tick(10);
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-    };
+    const { events, mpv } = await startPlaying(t, items, { ...resumeItem2At300, mpvOptions: { seekFailures: Infinity } });
+    const advance = useMockTimers(t);
 
-    mpv.emitProperty('path', items[0].playLink);
+    moveOn(mpv, items[1], 1);
     await advance(29_000);
     const attemptsBeforeLimit = mpv.seekAttempts;
     await advance(2_000);
@@ -372,5 +371,5 @@ test('a resume seek MPV keeps rejecting is given up after 30 seconds', async (t)
 
     assert.ok(attemptsAtLimit > attemptsBeforeLimit);
     assert.equal(mpv.seekAttempts, attemptsAtLimit);
-    assert.deepEqual(events, []);
+    assert.deepEqual(types(events), []);
 });

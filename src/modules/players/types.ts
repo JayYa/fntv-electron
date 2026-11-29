@@ -5,6 +5,14 @@ export enum EventType {
     ERROR = 'error',
     EXIT = 'exit',
     ITEM_END = 'item_end',
+    STARTUP = 'startup',
+}
+
+export enum StartupPhase {
+    MPV_READY = 'mpv_ready',
+    ITEM_LOADING = 'item_loading',
+    FIRST_FRAME = 'first_frame',
+    PLAYING = 'playing',
 }
 
 export interface PlayItem {
@@ -34,11 +42,16 @@ export type PlayErrorData = {
     message: string;
 }
 
+export type PlayStartupData = {
+    phase: StartupPhase;
+}
+
 export type PlayerEvent =
     | [type: EventType.PROGRESS, data: PlayStatusData]
     | [type: EventType.ITEM_END, data: PlayStatusData]
     | [type: EventType.ERROR, data: PlayErrorData]
-    | [type: EventType.EXIT, data: PlayExitData];
+    | [type: EventType.EXIT, data: PlayExitData]
+    | [type: EventType.STARTUP, data: PlayStartupData];
 
 export type EventHandler = (...event: PlayerEvent) => void;
 
