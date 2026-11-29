@@ -20,7 +20,7 @@ export interface MpvPlaybackInfo {
 export interface MpvProcess {
     start(): Promise<void>;
     stop(): void;
-    loadPlaylist(file: string): Promise<void>;
+    loadPlaylist(file: string, startIndex: number): Promise<void>;
     setProperty(property: string, value: string | number | boolean): Promise<void>;
     seekTo(seconds: number): Promise<void>;
     addSubtitles(file: string, title: string): Promise<void>;
@@ -85,9 +85,25 @@ class NodeMpvProcess implements MpvProcess {
         this.kill();
     }
 
-    async loadPlaylist(file: string): Promise<void> {
+    async loadPlaylist(file: string, startIndex: number): Promise<void> {
         this.ensureRunning();
-        await this.mpv.loadPlaylist(file, 'replace');
+        await this.mpv.setProperty('playlist-start', startIndex);
+        try {
+            await this.mpv.loadPlaylist(file, 'replace');
+        } catch (error) {
+            throw await this.namingStartItem(error, startIndex);
+        } finally {
+            await this.mpv.setProperty('playlist-start', 'auto').catch((error: unknown) => {
+                log.debug('复原 playlist-start 失败:', error);
+            });
+        }
+    }
+
+    private async namingStartItem(error: unknown, startIndex: number): Promise<unknown> {
+        const unloadable = typeof error === 'object' && error !== null && (error as { errcode?: unknown }).errcode === 0;
+        if (!unloadable || startIndex === 0) return error;
+        const filename = await this.mpv.getProperty(`playlist/${startIndex}/filename`).catch(() => null);
+        return filename === null ? error : { ...error, arguments: [filename] };
     }
 
     async setProperty(property: string, value: string | number | boolean): Promise<void> {

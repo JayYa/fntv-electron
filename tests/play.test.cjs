@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPlay } = require('../dest/modules/playback/play.js');
 const playbackState = require('../dest/modules/playback/playbackState.js');
 const { EventType } = require('../dest/modules/players/types.js');
+const { playInfo, listItem, fakeFnMedia, setup } = require('./helpers/playWorld.cjs');
 
 const settle = () => new Promise(setImmediate);
 
@@ -10,91 +10,6 @@ function deferred() {
     let resolve;
     const promise = new Promise((r) => { resolve = r; });
     return { promise, resolve };
-}
-
-function playInfo(overrides = {}) {
-    return {
-        guid: 'ep-2',
-        type: 'Episode',
-        parent_guid: 'season-1',
-        ts: 0,
-        media_guid: 'media-ep-2',
-        video_guid: 'video-ep-2',
-        audio_guid: 'audio-ep-2',
-        subtitle_guid: '',
-        item: { title: 'Episode 2', tv_title: 'Show', season_number: 1, episode_number: 2, duration: 1500 },
-        ...overrides,
-    };
-}
-
-function listItem(guid, ts = 0) {
-    return { guid, title: guid, tv_title: 'Show', season_number: 1, episode_number: 1, ts, duration: 1500 };
-}
-
-function fakeFnMedia({ info = playInfo(), episodes = [listItem('ep-1'), listItem('ep-2', 600), listItem('ep-3')], items = [] } = {}) {
-    const writes = [];
-    const fnMedia = {
-        writes,
-        stored: {},
-        saveResult: async () => ({ ok: true }),
-        api: {
-            getPlayInfo: async () => ({ ok: true, data: info }),
-            getPlayInfoCached: async (guid) => ({ ok: true, data: { ...info, guid, media_guid: `media-${guid}` } }),
-            getEpisodeList: async () => ({ ok: true, data: episodes }),
-            getItemList: async () => ({ ok: true, data: { list: items } }),
-            savePlayRecord: async (record) => {
-                writes.push(['savePlayRecord', record.item_guid, record.ts]);
-                fnMedia.lastRecord = record;
-                const result = await fnMedia.saveResult(record);
-                if (result.ok) fnMedia.stored[record.item_guid] = record.ts;
-                return result;
-            },
-            setWatched: async (guid) => {
-                writes.push(['setWatched', guid]);
-                return { ok: true };
-            },
-            getVideoUrl: (mediaGuid) => `https://nas.example:5666/v/api/v1/media/${mediaGuid}`,
-            getSubtitle: async () => [],
-            downloadSubtitle: async () => [],
-        },
-    };
-    return fnMedia;
-}
-
-class FakePlayer {
-    constructor(options) {
-        this.options = options;
-        this.exitStatus = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
-    }
-    playList(items, pos) {
-        this.items = items;
-        this.pos = pos;
-        return Promise.resolve(true);
-    }
-    stop() { this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus }); }
-    emit(type, data) { return this.options.onEvent(type, data); }
-}
-
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect } = {}) {
-    const world = { fnMedia, players: [], proxyItems: [] };
-    const play = createPlay({
-        connect: connect ?? (async () => ({
-            fnapi: fnMedia.api,
-            openPlaybackSession: async (itemGuids) => {
-                world.proxyItems.push(itemGuids);
-                return (itemGuid, sourceIndex) => `http://127.0.0.1:1234/${itemGuid}${sourceIndex ? `?sourceIndex=${sourceIndex}` : ''}`;
-            },
-        })),
-        launchPlayer: (options) => {
-            if (!mpvFound) return undefined;
-            const player = new FakePlayer(options);
-            world.players.push(player);
-            return player;
-        },
-    });
-    world.play = (request) => playbackState.runPlayback((run) => play({ sourceIndex: 0, ...request }, run));
-    t.after(() => playbackState.stopPlaybackAndWait());
-    return world;
 }
 
 const status = (itemGuid, ts, duration = 1500) => ({ itemGuid, ts, duration, percentage: Math.floor((ts / duration) * 100) });

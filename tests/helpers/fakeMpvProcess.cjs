@@ -1,3 +1,5 @@
+const fs = require('node:fs');
+
 class FakeMpvProcess {
     constructor(events, options) {
         this.events = events;
@@ -5,6 +7,7 @@ class FakeMpvProcess {
         this.path = '';
         this.properties = [];
         this.playlists = [];
+        this.opened = [];
         this.seeks = [];
         this.seekAttempts = 0;
         this.seekFailures = options.seekFailures ?? 0;
@@ -75,8 +78,16 @@ class FakeMpvProcess {
         return Promise.resolve(run());
     }
 
-    loadPlaylist(file) {
-        return this.command(() => this.playlists.push(file));
+    loadPlaylist(file, startIndex = 0) {
+        return this.command(async () => {
+            this.playlists.push(file);
+            await this.options.onLoadPlaylist?.();
+            const links = fs.readFileSync(file, 'utf-8').split('\n').filter((line) => line && !line.startsWith('#'));
+            this.path = links[startIndex];
+            this.opened.push(this.path);
+            this.emitProperty('playlist-pos', startIndex);
+            this.emitProperty('path', this.path);
+        });
     }
 
     setProperty(property, value) {

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter, once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -32,9 +33,10 @@ function serveMpvIpc(t, child, answer = () => 'success') {
             pending = lines.pop();
             for (const line of lines.filter(Boolean)) {
                 const { request_id, command } = JSON.parse(line);
-                const error = answer(command);
-                if (error === undefined) continue;
-                conn.write(`${JSON.stringify({ request_id, error, data: null })}\n`);
+                const answered = answer(command);
+                if (answered === undefined) continue;
+                const { error, data = null } = typeof answered === 'string' ? { error: answered } : answered;
+                conn.write(`${JSON.stringify({ request_id, error, data })}\n`);
                 if (command[0] === 'quit' && error === 'success') setImmediate(() => exit(child, 0, null));
             }
         });
@@ -266,4 +268,56 @@ test('MPV whose process fails while playing keeps playing and nothing escapes as
 
     assert.equal(hasExited(child), false);
     assert.deepEqual(reported, []);
+});
+
+const playlistLinks = ['http://127.0.0.1/1', 'http://127.0.0.1/2'];
+
+function writePlaylist(t) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpv-playlist-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const playlist = path.join(dir, 'playlist.m3u8');
+    fs.writeFileSync(playlist, `#EXTM3U\n${playlistLinks.join('\n')}\n`);
+    return playlist;
+}
+
+function mpvLoadingPlaylist(t, { loads, commands = [] }) {
+    const spawned = useFakeChildProcess(t, (t, child) => listenOnIpc(t, child, (command) => {
+        if (['set_property', 'loadlist'].includes(command[0])) commands.push(command);
+        if (command[0] === 'loadlist') {
+            setImmediate(() => {
+                child.sendEvent({ event: 'start-file', playlist_entry_id: 2 });
+                child.sendEvent({ event: loads ? 'file-loaded' : 'end-file' });
+            });
+        }
+        const entry = command[0] === 'get_property' && /^playlist\/(\d+)\/filename$/.exec(command[1]);
+        if (entry) return { error: 'success', data: playlistLinks[Number(entry[1])] };
+        return 'success';
+    }));
+    return newMpvProcess(t, spawned).mpv;
+}
+
+test('loading a playlist from a given item has MPV start it there, then restores playlist-start', async (t) => {
+    const commands = [];
+    const mpv = mpvLoadingPlaylist(t, { loads: true, commands });
+    const playlist = writePlaylist(t);
+
+    assert.equal(await startWithin(mpv), 'started');
+    await mpv.loadPlaylist(playlist, 1);
+
+    assert.deepEqual(commands, [
+        ['set_property', 'playlist-start', 1],
+        ['loadlist', playlist, 'replace'],
+        ['set_property', 'playlist-start', 'auto'],
+    ]);
+});
+
+test('a playlist whose start item MPV cannot load fails naming that item', async (t) => {
+    const mpv = mpvLoadingPlaylist(t, { loads: false });
+    const playlist = writePlaylist(t);
+
+    assert.equal(await startWithin(mpv), 'started');
+    const error = await mpv.loadPlaylist(playlist, 1).then(() => null, (reason) => reason);
+
+    assert.equal(error?.verbose, 'Unable to load file or stream');
+    assert.deepEqual(error?.arguments, ['http://127.0.0.1/2']);
 });
