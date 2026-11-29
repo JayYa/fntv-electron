@@ -76,7 +76,7 @@ class FakePlayer {
 }
 
 function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect } = {}) {
-    const world = { fnMedia, players: [], proxyItems: [], abnormalExits: 0 };
+    const world = { fnMedia, players: [], proxyItems: [] };
     const play = createPlay({
         connect: connect ?? (async () => ({
             fnapi: fnMedia.api,
@@ -91,7 +91,6 @@ function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect } = {}) {
             world.players.push(player);
             return player;
         },
-        onAbnormalExit: async () => { world.abnormalExits += 1; },
     });
     world.play = (request) => playbackState.runPlayback((run) => play({ sourceIndex: 0, ...request }, run));
     t.after(() => playbackState.stopPlaybackAndWait());
@@ -327,10 +326,12 @@ test('the playback run ends only after the writes queued before the exit have fi
     ]);
 });
 
-test('progress still queued when MPV exits abnormally is written before handing over to the caller', async (t) => {
+test('progress still queued when MPV exits abnormally is written before the playback run ends', async (t) => {
     const fnMedia = fakeFnMedia();
     const world = setup(t, { fnMedia });
     await world.play({ id: 'ep-2' });
+    const ended = [];
+    t.after(playbackState.onPlaybackEnded(() => ended.push('ended')));
     const first = holdFirstSave(fnMedia);
 
     const progress = [
@@ -339,22 +340,26 @@ test('progress still queued when MPV exits abnormally is written before handing 
     ];
     const exit = world.players[0].emit(EventType.EXIT, { code: 1, status: status('ep-2', 1210) });
     await settle();
-    assert.equal(world.abnormalExits, 0);
+    assert.deepEqual(ended, []);
 
     first.resolve();
     await Promise.all([...progress, exit]);
+    await settle();
     assert.deepEqual(fnMedia.writes, [['savePlayRecord', 'ep-2', 1100], ['savePlayRecord', 'ep-2', 1200]]);
     assert.equal(fnMedia.stored['ep-2'], 1200);
-    assert.equal(world.abnormalExits, 1);
+    assert.deepEqual(ended, ['ended']);
 });
 
-test('an abnormal MPV exit hands over to the caller without reporting progress', async (t) => {
+test('an abnormal MPV exit ends the playback run without reporting progress', async (t) => {
     const world = setup(t);
     await world.play({ id: 'ep-2' });
+    const ended = [];
+    t.after(playbackState.onPlaybackEnded(() => ended.push('ended')));
 
     await world.players[0].emit(EventType.EXIT, { code: 1, status: status('ep-2', 300) });
+    await settle();
 
-    assert.equal(world.abnormalExits, 1);
+    assert.deepEqual(ended, ['ended']);
     assert.deepEqual(world.fnMedia.writes, []);
     assert.equal(playbackState.isPlaying(), false);
 });

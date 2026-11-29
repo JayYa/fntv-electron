@@ -5,8 +5,9 @@ import './loginPageApi';
 
 import './plugins/takeover';
 import './plugins/titlebar';
+import './plugins/webUiRefresh';
 
-const PLUGINS = ['takeover', 'titlebar'];
+const PLUGINS = ['takeover', 'titlebar', 'webUiRefresh'];
 
 function startHooks(): void {
     runHooks(HookType.OnReady);

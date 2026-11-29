@@ -64,6 +64,12 @@ export function registerChannels(handlers: ChannelHandlers, deps: IpcDeps): void
     }
 }
 
-export function push<C extends PushChannel>(webContents: WebContents, channel: C, payload: Pushes[C]): void {
-    webContents.send(channel, payload);
+type PushArgs<C extends PushChannel> = Pushes[C] extends undefined ? [] : [payload: Pushes[C]];
+
+export function push<C extends PushChannel>(webContents: WebContents, channel: C, ...[payload]: PushArgs<C>): void {
+    if (payload === undefined) {
+        webContents.send(channel);
+    } else {
+        webContents.send(channel, payload);
+    }
 }

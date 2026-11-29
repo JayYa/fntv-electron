@@ -115,3 +115,17 @@ test('a failing handler is logged and its error reaches the page', async (t) => 
 
     assert.match(log(), /IPC 处理器执行失败: get-config/);
 });
+
+test('the login page bridge lets the preferences snapshot push through but not the web UI refresh', async (t) => {
+    const { openWebUiPage } = require('./helpers/webUiPage.cjs');
+    const page = await openWebUiPage(t, { url: 'file:///C:/app/resource/login/index.html', html: '' });
+    const { electronAPI } = page.exposed;
+    const received = [];
+
+    electronAPI.on('preferences-snapshot', (payload) => received.push(payload));
+    assert.throws(() => electronAPI.on('web-ui-refresh', () => received.push('refresh')), /IPC channel not allowed: web-ui-refresh/);
+    page.push('preferences-snapshot', { mpvPlayback: false });
+    page.push('web-ui-refresh');
+
+    assert.deepEqual(received, [{ mpvPlayback: false }]);
+});

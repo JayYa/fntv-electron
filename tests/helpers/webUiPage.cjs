@@ -7,18 +7,27 @@ const BUNDLE = path.resolve(__dirname, '..', '..', 'dest', 'preload', 'bundle.js
 
 function fakeIpcRenderer({ mpvPlayback }) {
     const sent = [];
+    const listeners = new Map();
     const snapshot = { appDownloadProxy: { enabled: false, proxyUrl: 'https://gh-proxy.com/' }, mpvPlayback, defaultProxyUrl: 'https://gh-proxy.com/' };
 
     return {
         sent,
+        push(channel, payload) {
+            for (const listener of listeners.get(channel) ?? []) listener({}, payload);
+        },
         ipcRenderer: {
             invoke(channel, payload) {
                 sent.push({ channel, payload });
                 if (channel !== 'get-preferences') return Promise.resolve(undefined);
                 return mpvPlayback === 'no reply' ? new Promise(() => {}) : Promise.resolve(snapshot);
             },
-            on() {},
-            off() {},
+            on(channel, listener) {
+                if (!listeners.has(channel)) listeners.set(channel, new Set());
+                listeners.get(channel).add(listener);
+            },
+            off(channel, listener) {
+                listeners.get(channel)?.delete(listener);
+            },
         },
     };
 }
@@ -34,7 +43,8 @@ async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'l
     document.body.innerHTML = html;
     Object.defineProperty(document, 'readyState', { configurable: true, value: readyState });
 
-    const { sent, ipcRenderer } = fakeIpcRenderer({ mpvPlayback });
+    const { sent, push, ipcRenderer } = fakeIpcRenderer({ mpvPlayback });
+    const exposed = {};
     const context = vm.createContext({
         window,
         document,
@@ -44,13 +54,14 @@ async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'l
         HTMLButtonElement: window.HTMLButtonElement,
         MouseEvent: window.MouseEvent,
         MutationObserver: window.MutationObserver,
+        PopStateEvent: window.PopStateEvent,
         URL,
         console: { debug() {}, info() {}, warn() {}, error() {}, log() {} },
         setTimeout: (...args) => globalThis.setTimeout(...args),
         clearTimeout: (...args) => globalThis.clearTimeout(...args),
         require(name) {
             if (name !== 'electron') throw new Error(`preload bundle required ${name}`);
-            return { ipcRenderer, contextBridge: { exposeInMainWorld() {} } };
+            return { ipcRenderer, contextBridge: { exposeInMainWorld(name, value) { exposed[name] = value; } } };
         },
         module: { exports: {} },
     });
@@ -76,6 +87,11 @@ async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'l
         window,
         document,
         settle,
+        exposed,
+        push,
+        logs: level => sent
+            .filter(message => message.channel === 'log-message' && message.payload.level === level)
+            .map(message => message.payload.args),
         plays: () => sent
             .filter(message => message.channel === 'play-movie')
             .map(message => JSON.parse(JSON.stringify(message.payload))),

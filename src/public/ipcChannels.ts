@@ -29,9 +29,12 @@ export const REQUEST_CALLERS = {
 
 export type RequestChannel = keyof typeof REQUEST_CALLERS;
 
-export const PUSH_CHANNELS = ['preferences-snapshot'] as const;
+export const PUSH_RECEIVERS = {
+    'preferences-snapshot': 'loginPage',
+    'web-ui-refresh': 'webUi',
+} as const satisfies Record<string, Exclude<Caller, 'both'>>;
 
-export type PushChannel = (typeof PUSH_CHANNELS)[number];
+export type PushChannel = keyof typeof PUSH_RECEIVERS;
 
 export interface LoginRequest {
     domain: string;
@@ -75,6 +78,7 @@ export interface Requests {
 
 export interface Pushes {
     'preferences-snapshot': PreferencesSnapshot;
+    'web-ui-refresh': undefined;
 }
 
 export type Payload<C extends RequestChannel> = Requests[C]['payload'];
@@ -91,6 +95,7 @@ export function mayCall(channel: unknown, caller: Exclude<Caller, 'both'>): bool
     return allowed === 'both' || allowed === caller;
 }
 
-export function isPushChannel(channel: unknown): channel is PushChannel {
-    return (PUSH_CHANNELS as readonly unknown[]).includes(channel);
+export function mayReceive(channel: unknown, receiver: Exclude<Caller, 'both'>): channel is PushChannel {
+    if (typeof channel !== 'string' || !Object.hasOwn(PUSH_RECEIVERS, channel)) return false;
+    return PUSH_RECEIVERS[channel as PushChannel] === receiver;
 }

@@ -1,7 +1,7 @@
 import { contextBridge } from 'electron';
 
 import { isFnId } from '../public/fnId';
-import { isPushChannel, mayCall, type PushChannel, type RequestChannel } from '../public/ipcChannels';
+import { mayCall, mayReceive, type PushChannel, type RequestChannel } from '../public/ipcChannels';
 import { onPush, request } from './core/ipc';
 import preloadLogger from './core/logger';
 import type { LoginPageApi } from './core/types';
@@ -15,7 +15,7 @@ function invoke(channel: string, payload?: unknown): Promise<unknown> {
 }
 
 function assertPushChannel(channel: string): asserts channel is PushChannel {
-    if (!isPushChannel(channel)) throw new Error(`IPC channel not allowed: ${channel}`);
+    if (!mayReceive(channel, 'loginPage')) throw new Error(`IPC channel not allowed: ${channel}`);
 }
 
 function exposeLoginPageApi(): void {

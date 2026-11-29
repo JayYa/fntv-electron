@@ -3,7 +3,6 @@ import * as ply from '../../modules/players';
 import * as fn from '../../modules/fn_api/api';
 import * as clientState from '../../modules/fn_config/clientState';
 import * as log from '../../modules/logger';
-import { mainWindow } from '../common/mainWindow';
 import { currentConnection } from '../common/currentLogin';
 import { type MpvLaunch, mpvRuntime } from '../common/mpvRuntime';
 import { platformBehavior } from '../../public/platform';
@@ -54,14 +53,7 @@ function launchPlayer(options: PlayerOptions): ply.Player | undefined {
     });
 }
 
-const play = createPlay({
-    connect,
-    launchPlayer,
-    async onAbnormalExit() {
-        await new Promise(resolve => setTimeout(resolve, 50));
-        mainWindow.reloadWebUi();
-    },
-});
+const play = createPlay({ connect, launchPlayer });
 
 function parsePlayRequest(raw: unknown): PlayRequest {
     if (!isPlayRequest(raw)) throw new InvalidPayload('缺少播放项 id');
