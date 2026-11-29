@@ -19,6 +19,23 @@ async function playInMpv(t, request) {
     return { world, mpv: mpv.processes.last() };
 }
 
+test('MPV starting to play episode 2 and then moving on to episode 3 logs one startup timing line for episode 2', async (t) => {
+    const lines = [];
+    t.mock.method(require('../dest/modules/logger/index.js'), 'info', (...args) => lines.push(args.join(' ')));
+    const { mpv } = await playInMpv(t, { id: 'ep-2' });
+
+    for (const link of ['http://127.0.0.1:1234/ep-2', 'http://127.0.0.1:1234/ep-3']) {
+        mpv.emitProperty('path', link);
+        mpv.emitProperty('video-out-params', { w: 1920, h: 1080 });
+        mpv.emitProperty('core-idle', false);
+    }
+    await playbackState.stopPlaybackAndWait();
+
+    const timingLines = lines.filter((line) => line.startsWith('开播耗时'));
+    assert.equal(timingLines.length, 1);
+    assert.match(timingLines[0], /^开播耗时（播放项 ep-2）：MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
+});
+
 test('closing MPV before episode 2 starts playing writes nothing but a requested restart', async (t) => {
     const cases = [
         [false, []],

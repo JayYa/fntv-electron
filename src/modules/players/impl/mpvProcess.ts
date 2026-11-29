@@ -27,6 +27,8 @@ export interface MpvProcess {
     playbackInfo(): Promise<MpvPlaybackInfo>;
 }
 
+const STARTUP_PROPERTIES = ['video-out-params', 'core-idle'];
+
 export type CreateMpvProcess = (events: MpvProcessEvents) => MpvProcess;
 
 export interface MpvProcessOptions {
@@ -63,6 +65,7 @@ class NodeMpvProcess implements MpvProcess {
     async start(): Promise<void> {
         try {
             await this.mpv.start();
+            await Promise.all(STARTUP_PROPERTIES.map((property) => this.mpv.observeProperty(property)));
         } catch (error) {
             this.terminate();
             throw error;

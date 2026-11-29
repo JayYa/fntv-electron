@@ -27,15 +27,16 @@ const threeItems = () => playlistOf(['item 1', 'item-2', 'item-3']);
 function newPlayer(t, { mpvOptions, ...overrides } = {}) {
     const processes = fakeMpvProcesses(mpvOptions);
     const events = [];
+    const startup = [];
     const player = new ply.MpvPlayer({
         createMpvProcess: processes.createMpvProcess,
-        onEvent: (type, data) => events.push({ type, data }),
+        onEvent: (type, data) => (type === ply.EventType.STARTUP ? startup.push(data.phase) : events.push({ type, data })),
         resumePosition: () => 0,
         loadSubtitles: async () => [],
         ...overrides,
     });
     t.after(() => player.stop());
-    return { player, events, processes };
+    return { player, events, startup, processes };
 }
 
 async function startPlaying(t, items, overrides) {
@@ -373,4 +374,45 @@ test('a resume seek MPV keeps rejecting is given up after 30 seconds', async (t)
     assert.ok(attemptsAtLimit > attemptsBeforeLimit);
     assert.equal(mpv.seekAttempts, attemptsAtLimit);
     assert.deepEqual(events, []);
+});
+
+const { MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING } = ply.StartupPhase;
+const videoOutput = (w, h) => ({ w, h, pixelformat: 'yuv420p' });
+
+test('a play reports its startup phases for the item it starts at in order, once each, and none for later items', async (t) => {
+    const items = threeItems();
+    const { player, startup, processes } = newPlayer(t, {
+        mpvOptions: { onLoadPlaylist: () => processes.last().emitProperty('video-out-params', videoOutput(960, 480)) },
+    });
+    assert.equal(await player.playList(items, 1), true);
+    const mpv = processes.last();
+
+    for (const index of [1, 1, 2]) {
+        mpv.emitProperty('path', items[index].playLink);
+        mpv.emitProperty('video-out-params', videoOutput(1920, 1080));
+        mpv.emitProperty('core-idle', true);
+        mpv.emitProperty('core-idle', false);
+    }
+
+    assert.deepEqual(startup, [MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING]);
+});
+
+test('startup phases stop once MPV moves on from the item it starts at before that item plays', async (t) => {
+    const items = twoItems();
+    const { startup, mpv } = await startPlaying(t, items);
+
+    mpv.emitProperty('playlist-pos', 1);
+    mpv.emitProperty('path', items[1].playLink);
+    mpv.emitProperty('video-out-params', videoOutput(1920, 1080));
+    mpv.emitProperty('core-idle', false);
+
+    assert.deepEqual(startup, [MPV_READY, ITEM_LOADING]);
+});
+
+test('MPV that fails to start reports no startup phase', async (t) => {
+    const { player, startup } = newPlayer(t, { mpvOptions: { startError: new Error('spawn EACCES') } });
+
+    assert.equal(await player.playList([playItem], 0), false);
+
+    assert.deepEqual(startup, []);
 });

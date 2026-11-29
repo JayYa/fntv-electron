@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const playbackState = require('../dest/modules/playback/playbackState.js');
-const { EventType } = require('../dest/modules/players/types.js');
+const { EventType, StartupPhase } = require('../dest/modules/players/types.js');
 const { playInfo, listItem, fakeFnMedia, setup } = require('./helpers/playWorld.cjs');
 
 const settle = () => new Promise(setImmediate);
@@ -307,6 +307,59 @@ test('the playback run ends right away when MPV is not found or play info is una
     await noInfo.play({ id: 'ep-2' });
     assert.equal(playbackState.isPlaying(), false);
     assert.deepEqual(noInfo.players, []);
+});
+
+const { MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING } = StartupPhase;
+
+function startupTimingLines(t) {
+    const lines = [];
+    t.mock.method(require('../dest/modules/logger/index.js'), 'info', (...args) => lines.push(args.join(' ')));
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    return () => lines.filter((line) => line.startsWith('开播耗时'));
+}
+
+function reachPhases(t, player, phases) {
+    for (const [ms, phase] of phases) {
+        t.mock.timers.setTime(ms);
+        player.emit(EventType.STARTUP, { phase });
+    }
+}
+
+test('a play that starts playing logs one startup timing line, with each phase since the play request and the play item, and no address or session', async (t) => {
+    const timingLines = startupTimingLines(t);
+    const world = setup(t);
+    await world.play({ id: 'ep-2' });
+
+    reachPhases(t, world.players[0], [[120, MPV_READY], [300, ITEM_LOADING], [900, FIRST_FRAME], [2000, PLAYING]]);
+    await world.players[0].emit(EventType.ITEM_END, status('ep-2', 1490));
+    await playbackState.stopPlaybackAndWait();
+
+    assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：MPV 就绪 120ms，开始加载 300ms，首帧 900ms，开始出声 2000ms']);
+    assert.doesNotMatch(timingLines()[0], /127\.0\.0\.1|nas\.example|session|token/);
+});
+
+test('a play that ends before it starts playing logs one startup timing line with only the phases it reached', async (t) => {
+    const cases = [
+        ['MPV exits', {}, [[120, MPV_READY], [300, ITEM_LOADING]], (player) => player.emit(EventType.EXIT, { code: 4, status: status('', 0) }),
+            '开播耗时（播放项 ep-2，没开始播放）：MPV 就绪 120ms，开始加载 300ms'],
+        ['playback is stopped', {}, [[120, MPV_READY]], () => playbackState.stopPlaybackAndWait(),
+            '开播耗时（播放项 ep-2，没开始播放）：MPV 就绪 120ms'],
+        ['MPV fails to start', { playFails: true }, [], () => undefined,
+            '开播耗时（播放项 ep-2，没开始播放）：没有到达任何阶段'],
+    ];
+    for (const [name, options, phases, end, expected] of cases) {
+        await t.test(name, async (t) => {
+            const timingLines = startupTimingLines(t);
+            const world = setup(t, options);
+            await world.play({ id: 'ep-2' });
+
+            reachPhases(t, world.players[0], phases);
+            await end(world.players[0]);
+            await playbackState.stopPlaybackAndWait();
+
+            assert.deepEqual(timingLines(), [expected]);
+        });
+    }
 });
 
 test('without a valid current login the play request fails and the playback run ends', async (t) => {

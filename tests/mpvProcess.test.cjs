@@ -321,3 +321,20 @@ test('a playlist whose start item MPV cannot load fails naming that item', async
     assert.equal(error?.verbose, 'Unable to load file or stream');
     assert.deepEqual(error?.arguments, ['http://127.0.0.1/2']);
 });
+
+test('MPV that has started is already observing its video output and whether its playback core is idle', async (t) => {
+    const observed = [];
+    const spawned = useFakeChildProcess(t, (t, child) => listenOnIpc(t, child, (command) => {
+        if (command[0] === 'observe_property') observed.push(command[2]);
+        return 'success';
+    }));
+    const { mpv, reported } = newMpvProcess(t, spawned);
+
+    assert.equal(await startWithin(mpv), 'started');
+    spawned[0].sendEvent({ event: 'property-change', name: 'core-idle', data: false });
+    await waitUntil(() => reported.length > 0);
+
+    assert.ok(observed.includes('video-out-params'));
+    assert.ok(observed.includes('core-idle'));
+    assert.deepEqual(reported, [['property', 'core-idle', false]]);
+});

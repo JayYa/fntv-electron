@@ -11,6 +11,7 @@ import {
     PlayItem,
     Player,
     PlayerEvent,
+    StartupPhase,
 } from '../types';
 import * as log from '../../logger';
 import { MpvProcess } from './mpvProcess';
@@ -31,6 +32,8 @@ export class MpvPlayer implements Player {
     private stopRequested = false;
     private abandoned = false;
     private itemGeneration = 0;
+    private startupItemGuid: string | null = null;
+    private startupPhase: StartupPhase | null = null;
 
     constructor(config: Config) {
         this.config = {
@@ -70,6 +73,7 @@ export class MpvPlayer implements Player {
             onExit: (code) => this.handleExit(code),
         });
         this.process = mpv;
+        this.startupItemGuid = infos[pos]?.itemGuid ?? null;
 
         try {
             await mpv.start();
@@ -80,6 +84,7 @@ export class MpvPlayer implements Player {
             }
             return false;
         }
+        this.advanceStartup([null], StartupPhase.MPV_READY);
 
         try {
             await this.loadPlaylistItems(mpv, infos, pos);
@@ -188,6 +193,33 @@ export class MpvPlayer implements Player {
         if (property === 'path' && typeof value === 'string') {
             this.startItem(mpv, value);
         }
+
+        if (property === 'video-out-params' && value !== null && value !== undefined) {
+            this.advanceStartup([StartupPhase.ITEM_LOADING], StartupPhase.FIRST_FRAME);
+        }
+
+        if (property === 'core-idle' && value === false) {
+            this.advanceStartup([StartupPhase.ITEM_LOADING, StartupPhase.FIRST_FRAME], StartupPhase.PLAYING);
+        }
+    }
+
+    private advanceStartup(from: (StartupPhase | null)[], phase: StartupPhase): void {
+        if (this.startupItemGuid === null || !from.includes(this.startupPhase)) {
+            return;
+        }
+        this.startupPhase = phase;
+        if (phase === StartupPhase.PLAYING) {
+            this.startupItemGuid = null;
+        }
+        this.emitEvent(EventType.STARTUP, { phase });
+    }
+
+    private startupItemLoading(itemGuid: string): void {
+        if (itemGuid !== this.startupItemGuid) {
+            this.startupItemGuid = null;
+            return;
+        }
+        this.advanceStartup([StartupPhase.MPV_READY], StartupPhase.ITEM_LOADING);
     }
 
     private startItem(mpv: MpvProcess, mpvPath: string): void {
@@ -197,6 +229,7 @@ export class MpvPlayer implements Player {
             log.debug('path changed: 不是播放列表里的播放项:', mpvPath);
             return;
         }
+        this.startupItemLoading(currentItem.itemGuid);
 
         mpv.setProperty('force-media-title', this.getTitle(currentItem)).catch(err => {
             log.debug('设置窗口标题失败:', err);

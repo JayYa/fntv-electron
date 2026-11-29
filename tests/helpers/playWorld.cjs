@@ -52,20 +52,21 @@ function fakeFnMedia({ info = playInfo(), episodes = [listItem('ep-1'), listItem
 }
 
 class FakePlayer {
-    constructor(options) {
+    constructor(options, playResult = true) {
         this.options = options;
+        this.playResult = playResult;
         this.exitStatus = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
     }
     playList(items, pos) {
         this.items = items;
         this.pos = pos;
-        return Promise.resolve(true);
+        return Promise.resolve(this.playResult);
     }
     stop() { this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus }); }
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, newPlayer = (options) => new FakePlayer(options) } = {}) {
+function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails) } = {}) {
     const world = { fnMedia, players: [], proxyItems: [] };
     const play = createPlay({
         connect: connect ?? (async () => ({

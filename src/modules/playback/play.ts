@@ -7,6 +7,7 @@ import { isNearEnd, resumePosition } from './nearEnd';
 import type { PlayRequest } from './playRequest';
 import type { PlaybackRun } from './playbackState';
 import { createWriteQueue, WriteKind } from './writeQueue';
+import { startupTiming, StartupTiming } from './startupTiming';
 
 export type PlayApi = Pick<ApiService,
     'getPlayInfo' | 'getPlayInfoCached' | 'getEpisodeList' | 'getItemList'
@@ -34,6 +35,7 @@ export function createPlay(deps: PlayDeps): (request: PlayRequest, run: Playback
 
 async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayRequest, run: PlaybackRun): Promise<void> {
     log.info('Play movie event received id:', id, ' index:', sourceIndex, ' restart:', restart === true);
+    const timing = startupTiming(id);
 
     const { fnapi, openPlaybackSession } = await deps.connect();
 
@@ -73,7 +75,7 @@ async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayR
     }));
 
     const player = deps.launchPlayer({
-        onEvent: eventHandler(fnapi, run),
+        onEvent: eventHandler(fnapi, run, timing),
         resumePosition,
         loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
     });
@@ -81,7 +83,9 @@ async function startPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayR
         return;
     }
 
-    await run.start(player, () => player.playList(playList, currentIndex));
+    if (!await run.start(player, () => player.playList(playList, currentIndex))) {
+        timing.ended();
+    }
 }
 
 async function buildPlayList(fnapi: PlayApi, info: PlayInfo): Promise<PlayItem[]> {
@@ -201,7 +205,7 @@ async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<v
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(fnapi: PlayApi, run: PlaybackRun) {
+function eventHandler(fnapi: PlayApi, run: PlaybackRun, timing: StartupTiming) {
     const enqueue = createWriteQueue();
 
     return async (...[type, data]: PlayerEvent) => {
@@ -227,7 +231,12 @@ function eventHandler(fnapi: PlayApi, run: PlaybackRun) {
                 log.error('MPV error:', data.message);
                 break;
 
+            case EventType.STARTUP:
+                timing.reached(data.phase);
+                break;
+
             case EventType.EXIT:
+                timing.ended();
                 await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(fnapi, data) }));
                 break;
 
