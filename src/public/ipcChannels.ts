@@ -4,7 +4,9 @@ import type { Preferences, PreferencesSnapshot } from '../modules/fn_config/pref
 import type { PlayRequest } from '../modules/playback/playRequest';
 import type { PlatformBehavior } from './platform/shared';
 
-export type Caller = 'loginPage' | 'webUi' | 'both';
+export type Endpoint = 'loginPage' | 'webUi';
+
+export type Caller = Endpoint | 'both';
 
 export const REQUEST_CALLERS = {
     'login': 'loginPage',
@@ -32,7 +34,7 @@ export type RequestChannel = keyof typeof REQUEST_CALLERS;
 export const PUSH_RECEIVERS = {
     'preferences-snapshot': 'loginPage',
     'web-ui-refresh': 'webUi',
-} as const satisfies Record<string, Exclude<Caller, 'both'>>;
+} as const satisfies Record<string, Endpoint>;
 
 export type PushChannel = keyof typeof PUSH_RECEIVERS;
 
@@ -89,13 +91,16 @@ export function isRequestChannel(channel: unknown): channel is RequestChannel {
     return typeof channel === 'string' && Object.hasOwn(REQUEST_CALLERS, channel);
 }
 
-export function mayCall(channel: unknown, caller: Exclude<Caller, 'both'>): boolean {
-    if (!isRequestChannel(channel)) return false;
-    const allowed: Caller = REQUEST_CALLERS[channel];
-    return allowed === 'both' || allowed === caller;
+function opensTo(table: Readonly<Record<string, Caller>>, channel: unknown, endpoint: Endpoint): boolean {
+    if (typeof channel !== 'string' || !Object.hasOwn(table, channel)) return false;
+    const allowed = table[channel];
+    return allowed === 'both' || allowed === endpoint;
 }
 
-export function mayReceive(channel: unknown, receiver: Exclude<Caller, 'both'>): channel is PushChannel {
-    if (typeof channel !== 'string' || !Object.hasOwn(PUSH_RECEIVERS, channel)) return false;
-    return PUSH_RECEIVERS[channel as PushChannel] === receiver;
+export function mayCall(channel: unknown, caller: Endpoint): boolean {
+    return opensTo(REQUEST_CALLERS, channel, caller);
+}
+
+export function mayReceive(channel: unknown, receiver: Endpoint): channel is PushChannel {
+    return opensTo(PUSH_RECEIVERS, channel, receiver);
 }

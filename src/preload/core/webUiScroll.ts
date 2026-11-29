@@ -7,7 +7,7 @@ interface ScrollPosition {
     scrollTop: number;
 }
 
-function sameKind(position: Pick<ScrollPosition, 'tagName' | 'className'>): Element[] {
+function elementsLike(position: Pick<ScrollPosition, 'tagName' | 'className'>): Element[] {
     return Array.from(document.getElementsByTagName(position.tagName)).filter(element => element.className === position.className);
 }
 
@@ -18,7 +18,7 @@ export function recordScrollPosition(): ScrollPosition | null {
     }
     if (scrolled === null) return null;
     const kind = { tagName: scrolled.tagName, className: scrolled.className };
-    return { ...kind, index: sameKind(kind).indexOf(scrolled), scrollTop: scrolled.scrollTop };
+    return { ...kind, index: elementsLike(kind).indexOf(scrolled), scrollTop: scrolled.scrollTop };
 }
 
 const USER_SCROLL_EVENTS = ['wheel', 'keydown', 'pointerdown', 'touchstart'] as const;
@@ -27,7 +27,7 @@ export function restoreScrollPosition(position: ScrollPosition, onError: (error:
     let restored: Element | null = null;
     const attempt = (): void => {
         try {
-            const container = sameKind(position)[position.index];
+            const container = elementsLike(position)[position.index];
             if (container === undefined || container === restored) return;
             container.scrollTop = position.scrollTop;
             if (container.scrollTop >= position.scrollTop) restored = container;

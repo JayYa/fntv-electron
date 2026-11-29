@@ -7,6 +7,7 @@ import {
     REQUEST_CALLERS,
     type RequestChannel,
     type Result,
+    type Endpoint,
     mayCall,
 } from '../../public/ipcChannels';
 import { isLoginPage } from '../common/loginPage';
@@ -29,7 +30,7 @@ export const noPayload = (raw: unknown): undefined => {
     return undefined;
 };
 
-function callerOf(event: IpcMainInvokeEvent, deps: IpcDeps): 'loginPage' | 'webUi' | null {
+function callerOf(event: IpcMainInvokeEvent, deps: IpcDeps): Endpoint | null {
     if (!deps.isMainWindow(event.sender)) return null;
     return isLoginPage(event) ? 'loginPage' : 'webUi';
 }

@@ -49,6 +49,15 @@ for (const [name, path] of [
     });
 }
 
+test('refreshing the web UI recognizes a detail page behind a hash route the same way play entries do', async t => {
+    const url = `${ORIGIN}/#/v/tv/season/${GUID}?tab=episodes`;
+    const { page, before, popstates } = await refreshOn(t, url);
+
+    assert.deepEqual(popstates.map(popstate => popstate.path), ['/v', '/']);
+    assert.equal(page.window.location.href, before.href);
+    assert.equal(page.window.history.length, before.length);
+});
+
 test('refreshing the web UI on the home page detours through a route the web UI does not have', async t => {
     const { page, before, popstates } = await refreshOn(t, `${ORIGIN}/v`);
 

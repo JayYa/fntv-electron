@@ -7,13 +7,13 @@ const HOME_PATH = '/v';
 const MISSING_ROUTE = '/v/fntv-web-ui-refresh';
 const REFRESHED_DETAILS: ReadonlySet<DetailRoute> = new Set(['movie', 'tv', 'season']);
 
-function detourFor(pathname: string): string | null {
-    if (pathname === HOME_PATH || pathname === `${HOME_PATH}/`) return MISSING_ROUTE;
-    const route = detectDetailRoute(pathname);
+function detourFor(location: Location): string | null {
+    if (location.pathname === HOME_PATH || location.pathname === `${HOME_PATH}/`) return MISSING_ROUTE;
+    const route = detectDetailRoute(location.href);
     return route !== null && REFRESHED_DETAILS.has(route) ? HOME_PATH : null;
 }
 
-function showAt(url: string, state: unknown): void {
+function navigateInPlace(url: string, state: unknown): void {
     window.history.replaceState(state, '', url);
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
 }
@@ -24,15 +24,15 @@ function warnFailure(error: unknown): void {
 
 function refreshWebUi(): void {
     try {
-        const detour = detourFor(window.location.pathname);
+        const detour = detourFor(window.location);
         if (detour === null) return;
         const url = window.location.href;
         const state: unknown = window.history.state;
         const scrollPosition = recordScrollPosition();
-        showAt(detour, state);
+        navigateInPlace(detour, state);
         setTimeout(() => {
             try {
-                showAt(url, state);
+                navigateInPlace(url, state);
                 if (scrollPosition !== null) restoreScrollPosition(scrollPosition, warnFailure);
             } catch (error) {
                 warnFailure(error);
