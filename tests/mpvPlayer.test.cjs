@@ -76,17 +76,68 @@ test('MPV that fails to start fails the play request with one error and no exit'
 test('stopping the player reports its exit only once MPV has exited, with the latest progress', async (t) => {
     const items = twoItems();
     const { player, events, mpv } = await startPlaying(t, items);
-    mpv.emitProperty('playlist-pos', 0);
+    mpv.emitTimePosition(250);
+    await delay(0);
     mpv.emitSeek(300);
 
     player.stop();
-    assert.deepEqual(types(events), [ply.EventType.PROGRESS]);
+    assert.deepEqual(types(events), [ply.EventType.PROGRESS, ply.EventType.PROGRESS]);
     await delay(10);
 
-    assert.deepEqual(events.slice(1), [{
+    assert.deepEqual(events.slice(2), [{
         type: ply.EventType.EXIT,
-        data: { code: 0, status: { itemGuid: 'item 1', ts: 300, duration: 1500, percentage: 0 } },
+        data: { code: 0, status: { itemGuid: 'item 1', ts: 300, duration: 1500, percentage: 40 } },
     }]);
+});
+
+const noItem = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
+
+test('stopping before the current item has started playing reports the exit without a play item', async (t) => {
+    const { player, events, mpv } = await startPlaying(t, twoItems());
+    mpv.emitSeek(600);
+
+    player.stop();
+    await delay(10);
+
+    assert.deepEqual(events.filter(({ type }) => type === ply.EventType.EXIT), [{
+        type: ply.EventType.EXIT,
+        data: { code: 0, status: noItem },
+    }]);
+});
+
+test('an item MPV moves on from before it started playing ends no play item, even after a resume seek', async (t) => {
+    for (const resumeSeek of [false, true]) {
+        const items = twoItems();
+        const { events, mpv } = await startPlaying(t, items);
+        if (resumeSeek) mpv.emitSeek(600);
+
+        mpv.path = items[1].playLink;
+        mpv.emitProperty('playlist-pos', 1);
+        mpv.emitProperty('path', items[1].playLink);
+        await delay(0);
+
+        assert.deepEqual(types(events).filter((type) => type === ply.EventType.ITEM_END), []);
+    }
+});
+
+test('an item that started playing, then one MPV leaves before it starts: only the first ends, and the exit has no play item', async (t) => {
+    const items = [...twoItems(), { ...twoItems()[1], itemGuid: 'item-3', playLink: 'http://127.0.0.1:1234/api/v1/playvideo/item-3' }];
+    const { player, events, mpv } = await startPlaying(t, items);
+    mpv.emitTimePosition(1400);
+    await delay(0);
+
+    for (const index of [1, 2]) {
+        mpv.path = items[index].playLink;
+        mpv.emitProperty('playlist-pos', index);
+        mpv.emitProperty('path', items[index].playLink);
+    }
+    player.stop();
+    await delay(10);
+
+    assert.deepEqual(events.filter(({ type }) => type !== ply.EventType.PROGRESS), [
+        { type: ply.EventType.ITEM_END, data: { itemGuid: 'item 1', ts: 1400, duration: 1500, percentage: 40 } },
+        { type: ply.EventType.EXIT, data: { code: 0, status: noItem } },
+    ]);
 });
 
 test('stopping while the playlist is still loading lets MPV start and reports its exit once it has exited', async (t) => {

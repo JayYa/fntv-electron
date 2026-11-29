@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { randomUUID } from 'crypto';
 import {
     Config,
     PlayStatusData,
@@ -17,10 +18,12 @@ import { MpvProcess } from './mpvProcess';
 const PROGRESS_INTERVAL_MS = 15000;
 const SEEK_TIMEOUT_MS = 30000;
 const SEEK_RETRY_DELAY_MS = 10;
+const NO_ITEM: PlayStatusData = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
 
 export class MpvPlayer implements Player {
     private config: Required<Config>;
-    private globalStatus: PlayStatusData = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
+    private globalStatus: PlayStatusData = { ...NO_ITEM };
+    private startedItemGuid = '';
     private process: MpvProcess | null = null;
     private lastProgressTime: number = 0;
     private playlistItems: PlayItem[] = [];
@@ -38,6 +41,12 @@ export class MpvPlayer implements Player {
 
     private statusSnapshot(): PlayStatusData {
         return { ...this.globalStatus };
+    }
+
+    private leavingStatus(): PlayStatusData {
+        const status = this.statusSnapshot();
+        const started = status.itemGuid.length > 0 && status.itemGuid === this.startedItemGuid;
+        return started ? status : { ...NO_ITEM };
     }
 
     private updateGlobalStatus(status: PlayStatusData): void {
@@ -100,7 +109,7 @@ export class MpvPlayer implements Player {
         }
 
         this.playlistItems = infos.map(item => ({ ...item }));
-        this.playlistFilePath = path.join(os.tmpdir(), `mpv_playlist_${Date.now()}.m3u8`);
+        this.playlistFilePath = path.join(os.tmpdir(), `mpv_playlist_${Date.now()}_${randomUUID()}.m3u8`);
         await fs.promises.writeFile(this.playlistFilePath, this.generateM3U8Playlist(infos), 'utf-8');
         log.debug(`生成播放列表文件: ${this.playlistFilePath}，共 ${infos.length} 项`);
 
@@ -131,14 +140,19 @@ export class MpvPlayer implements Player {
     }
 
     private switchToItem(index: number): void {
-        const previous = this.statusSnapshot();
+        const previous = this.leavingStatus();
         const next = this.playlistItems[index];
         const hadPrevious = previous.itemGuid.length > 0;
-        const stillSameItem = next?.itemGuid === previous.itemGuid;
+        const stillSameItem = next?.itemGuid === this.globalStatus.itemGuid;
 
         if (hadPrevious && !stillSameItem) {
             log.debug('播放项结束:', previous);
             this.emitEvent(EventType.ITEM_END, previous);
+        } else if (!stillSameItem && this.globalStatus.itemGuid.length > 0) {
+            log.debug('播放项没开始播放就切走，不回传:', this.globalStatus.itemGuid);
+        }
+        if (!stillSameItem) {
+            this.startedItemGuid = '';
         }
 
         if (next) {
@@ -260,6 +274,7 @@ export class MpvPlayer implements Player {
             percentage: Math.floor(info.percentage),
         };
 
+        this.startedItemGuid = itemGuid;
         this.saveCurrentItemStatus(progressData);
         this.updateGlobalStatus(progressData);
         const now = Date.now();
@@ -278,7 +293,7 @@ export class MpvPlayer implements Player {
 
         const event: PlayExitData = {
             code,
-            status: this.statusSnapshot(),
+            status: this.leavingStatus(),
         };
         this.emitEvent(EventType.EXIT, event);
         log.info(code === 0 ? '播放器正常退出' : `播放异常结束 (code ${code})`);
