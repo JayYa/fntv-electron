@@ -35,6 +35,7 @@ for (const [name, path] of [
     ['season page', `/v/tv/season/${GUID}`],
     ['show page', `/v/tv/${GUID}`],
     ['movie detail', `/v/movie/${GUID}`],
+    ['other video detail', `/v/other/${GUID}`],
 ]) {
     test(`refreshing the web UI on a ${name} detours through the home page and comes back`, async t => {
         const { page, before, popstates } = await refreshOn(t, `${ORIGIN}${path}`);

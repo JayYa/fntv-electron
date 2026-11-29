@@ -1,16 +1,14 @@
 import { onPush } from '../core/ipc';
 import logger from '../core/logger';
-import { detectDetailRoute, type DetailRoute } from '../core/playTarget';
+import { detectDetailRoute } from '../core/playTarget';
 import { recordScrollPosition, restoreScrollPosition } from '../core/webUiScroll';
 
 const HOME_PATH = '/v';
 const MISSING_ROUTE = '/v/fntv-web-ui-refresh';
-const REFRESHED_DETAILS: ReadonlySet<DetailRoute> = new Set(['movie', 'tv', 'season']);
 
 function detourFor(location: Location): string | null {
     if (location.pathname === HOME_PATH || location.pathname === `${HOME_PATH}/`) return MISSING_ROUTE;
-    const route = detectDetailRoute(location.href);
-    return route !== null && REFRESHED_DETAILS.has(route) ? HOME_PATH : null;
+    return detectDetailRoute(location.href) === null ? null : HOME_PATH;
 }
 
 function navigateInPlace(url: string, state: unknown): void {
