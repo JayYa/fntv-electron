@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
 const ply = require('../dest/modules/players/index.js');
-const { playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers } = require('./helpers/mpvPlayerWorld.cjs');
+const { listed, playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers } = require('./helpers/mpvPlayerWorld.cjs');
 
 const types = (events) => events.map(({ type }) => type);
 
@@ -20,7 +20,7 @@ function holdPlaylistLoad() {
 test('stopping before MPV finishes starting fails the play request and reports nothing', async (t) => {
     const { player, events } = newPlayer(t, { mpvOptions: { startPending: true } });
 
-    const playing = player.playList([playItem], 0);
+    const playing = player.playList(listed([playItem], 0));
     player.stop();
 
     assert.equal(await playing, false);
@@ -31,7 +31,7 @@ test('stopping before MPV finishes starting fails the play request and reports n
 test('MPV that fails to start fails the play request with one error and no exit', async (t) => {
     const { player, events } = newPlayer(t, { mpvOptions: { startError: new Error('spawn EACCES') } });
 
-    assert.equal(await player.playList([playItem], 0), false);
+    assert.equal(await player.playList(listed([playItem], 0)), false);
 
     assert.deepEqual(events, [{ type: ply.EventType.ERROR, data: { message: 'spawn EACCES' } }]);
 });
@@ -107,7 +107,7 @@ test('stopping while the playlist is still loading lets MPV start and reports it
     const heldLoad = holdPlaylistLoad();
     const { player, events } = newPlayer(t, { mpvOptions: { onLoadPlaylist: heldLoad.onLoadPlaylist } });
 
-    const playing = player.playList(twoItems(), 1);
+    const playing = player.playList(listed(twoItems(), 1));
     await heldLoad.requested;
     player.stop();
     heldLoad.release();
@@ -224,7 +224,7 @@ test('playList resolves only once MPV has loaded the item it starts at', async (
     const { player } = newPlayer(t, { mpvOptions: { onLoadPlaylist: heldLoad.onLoadPlaylist } });
 
     let settled = false;
-    const playing = player.playList(twoItems(), 1).then((ok) => {
+    const playing = player.playList(listed(twoItems(), 1)).then((ok) => {
         settled = true;
         return ok;
     });
@@ -245,7 +245,7 @@ test('starting past the first item opens only that item and ends no play item', 
         loadSubtitles: async (itemGuid) => { asked.push(`subtitles ${itemGuid}`); return []; },
     });
 
-    assert.equal(await player.playList(items, 2), true);
+    assert.equal(await player.playList(listed(items, 2)), true);
     const mpv = processes.last();
     await delay(10);
 
@@ -265,7 +265,7 @@ test('a playlist that fails to load after MPV started stops MPV and reports one 
     const onLoadPlaylist = () => Promise.reject(new Error('loadlist failed'));
     const { player, events, processes } = newPlayer(t, { mpvOptions: { onLoadPlaylist } });
 
-    assert.equal(await player.playList(twoItems(), 1), false);
+    assert.equal(await player.playList(listed(twoItems(), 1)), false);
     const mpv = processes.last();
     await delay(10);
     player.stop();

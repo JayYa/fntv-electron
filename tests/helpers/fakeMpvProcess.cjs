@@ -17,6 +17,7 @@ class FakeMpvProcess {
         this.stopRequested = false;
         this.exited = false;
         this.pendingStart = null;
+        this.whenExited = new Promise((resolve) => { this.markExited = resolve; });
     }
 
     start() {
@@ -56,6 +57,7 @@ class FakeMpvProcess {
         if (!this.started || this.exited) return;
         this.exited = true;
         this.events.onExit(this.stopRequested ? 0 : code);
+        this.markExited();
     }
 
     delivering() {

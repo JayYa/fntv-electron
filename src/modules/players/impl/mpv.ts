@@ -11,6 +11,7 @@ import {
     PlayItem,
     Player,
     PlayerEvent,
+    PlayList,
 } from '../types';
 import * as log from '../../logger';
 import { MpvProcess } from './mpvProcess';
@@ -30,7 +31,11 @@ export class MpvPlayer implements Player {
     private playlistItems: PlayItem[] = [];
     private playlistFilePath: string = '';
     private stopRequested = false;
-    private abandoned = false;
+    private reportsExit = false;
+    private markExited: () => void = () => undefined;
+    private readonly exited = new Promise<null>((resolve) => {
+        this.markExited = () => resolve(null);
+    });
     private itemGeneration = 0;
     private readonly startup = new MpvStartup((phase) => this.emitEvent(EventType.STARTUP, { phase }));
 
@@ -61,7 +66,7 @@ export class MpvPlayer implements Player {
         this.config.onEvent(...event);
     }
 
-    async playList(infos: PlayItem[], pos: number): Promise<boolean> {
+    async playList(list: Promise<PlayList | null>): Promise<boolean> {
         if (this.stopRequested) {
             return false;
         }
@@ -72,7 +77,6 @@ export class MpvPlayer implements Player {
             onExit: (code) => this.handleExit(code),
         });
         this.process = mpv;
-        this.startup.begin(infos[pos]?.itemGuid ?? null);
 
         try {
             await mpv.start();
@@ -86,19 +90,28 @@ export class MpvPlayer implements Player {
         this.startup.mpvReady();
 
         try {
-            await this.loadPlaylistItems(mpv, infos, pos);
+            const arrived = await Promise.race([list, this.exited]);
+            if (!arrived || this.stopRequested) {
+                return this.abandon(mpv);
+            }
+            this.reportsExit = true;
+            await this.loadPlaylistItems(mpv, arrived.items, arrived.pos);
         } catch (error) {
             if (this.stopRequested) {
-                return true;
+                return this.reportsExit;
             }
             this.fail('加载播放列表失败:', error);
-            this.abandoned = true;
-            mpv.stop();
-            return false;
+            return this.abandon(mpv);
         }
 
         log.debug('MPV 进程启动成功');
         return true;
+    }
+
+    private abandon(mpv: MpvProcess): false {
+        this.reportsExit = false;
+        mpv.stop();
+        return false;
     }
 
     private fail(message: string, error: unknown): void {
@@ -114,6 +127,7 @@ export class MpvPlayer implements Player {
             throw new Error('播放列表为空');
         }
 
+        this.startup.startsAt(infos[pos]?.itemGuid ?? null);
         this.playlistItems = infos.map(item => ({ ...item }));
         this.playlistFilePath = path.join(os.tmpdir(), `mpv_playlist_${Date.now()}_${randomUUID()}.m3u8`);
         await fs.promises.writeFile(this.playlistFilePath, this.generateM3U8Playlist(infos), 'utf-8');
@@ -312,7 +326,8 @@ export class MpvPlayer implements Player {
     private handleExit(code: number): void {
         this.process = null;
         this.cleanupPlaylistFile();
-        if (this.abandoned) {
+        this.markExited();
+        if (!this.reportsExit) {
             return;
         }
 

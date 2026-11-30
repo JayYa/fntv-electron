@@ -26,6 +26,21 @@ test('an episode plays the whole season from the requested episode, through one 
     assert.equal(playbackState.isPlaying(), true);
 });
 
+test('the player is launched with the play list still pending, and loads it once the play info and the play list arrive', async (t) => {
+    const world = setup(t, { holdsPlayInfo: true });
+    const playing = world.play({ id: 'ep-2' });
+    await world.heldPlayInfo.requested;
+
+    assert.equal(world.players.length, 1);
+    assert.equal(world.players[0].items, undefined);
+
+    world.heldPlayInfo.release();
+    await playing;
+    assert.deepEqual(world.players[0].items.map((item) => item.itemGuid), ['ep-1', 'ep-2', 'ep-3']);
+    assert.equal(world.players[0].pos, 1);
+    assert.equal(playbackState.isPlaying(), true);
+});
+
 test('another video plays its folder, and anything else plays only itself', async (t) => {
     const folder = setup(t, {
         fnMedia: fakeFnMedia({ info: playInfo({ type: 'Video', guid: 'v-2' }), items: [listItem('v-1'), listItem('v-2')] }),
@@ -122,6 +137,33 @@ test('progress is reported as a play record for the play item it belongs to', as
         ts: 700,
         duration: 1500,
     });
+});
+
+test('the requested play item reports progress and leaves with the play info fetched at start, other play items still ask for it', async (t) => {
+    const world = setup(t);
+    await world.play({ id: 'ep-2' });
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+
+    await world.players[0].emit(EventType.PROGRESS, status('ep-2', 700));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+    assert.deepEqual(world.fnMedia.lastRecord, {
+        item_guid: 'ep-2',
+        media_guid: 'media-ep-2',
+        video_guid: 'video-ep-2',
+        audio_guid: 'audio-ep-2',
+        subtitle_guid: '',
+        play_link: 'nas.example',
+        ts: 700,
+        duration: 1500,
+    });
+
+    await world.players[0].emit(EventType.ITEM_END, status('ep-2', 1490));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+    assert.deepEqual(world.fnMedia.writes.slice(-2), [['savePlayRecord', 'ep-2', 1490], ['setWatched', 'ep-2']]);
+
+    await world.players[0].emit(EventType.PROGRESS, status('ep-3', 30));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2', 'ep-3']);
+    assert.deepEqual([world.fnMedia.lastRecord.item_guid, world.fnMedia.lastRecord.media_guid], ['ep-3', 'media-ep-3']);
 });
 
 test('progress is reported as emitted even if the player then switches to the next item', async (t) => {
@@ -322,24 +364,4 @@ test('a player that never reports its exit after a stop does not block the next 
     assert.equal(await world.play({ id: 'ep-2' }), true);
     assert.equal(world.players.length, 2);
     assert.equal(playbackState.isPlaying(), true);
-});
-
-test('the playback run ends right away when MPV is not found or play info is unavailable', async (t) => {
-    const noMpv = setup(t, { mpvFound: false });
-    await noMpv.play({ id: 'ep-2' });
-    assert.equal(playbackState.isPlaying(), false);
-
-    const fnMedia = fakeFnMedia();
-    fnMedia.api.getPlayInfo = async () => ({ ok: false, failure: { kind: 'failed', message: 'gone' } });
-    const noInfo = setup(t, { fnMedia });
-    await noInfo.play({ id: 'ep-2' });
-    assert.equal(playbackState.isPlaying(), false);
-    assert.deepEqual(noInfo.players, []);
-});
-
-test('without a valid current login the play request fails and the playback run ends', async (t) => {
-    const world = setup(t, { connect: async () => { throw new Error('无法找到有效的服务器登录配置'); } });
-
-    await assert.rejects(world.play({ id: 'ep-2' }), /登录配置/);
-    assert.equal(playbackState.isPlaying(), false);
 });

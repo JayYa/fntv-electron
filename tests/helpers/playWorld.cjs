@@ -1,6 +1,7 @@
 const { createPlay } = require('../../dest/modules/playback/play.js');
 const playbackState = require('../../dest/modules/playback/playbackState.js');
 const { EventType } = require('../../dest/modules/players/types.js');
+const { deferred } = require('./fakeQuitApp.cjs');
 
 function playInfo(overrides = {}) {
     return {
@@ -23,13 +24,21 @@ function listItem(guid, ts = 0) {
 
 function fakeFnMedia({ info = playInfo(), episodes = [listItem('ep-1'), listItem('ep-2', 600), listItem('ep-3')], items = [] } = {}) {
     const writes = [];
+    const playInfoRequests = [];
     const fnMedia = {
         writes,
+        playInfoRequests,
         stored: {},
         saveResult: async () => ({ ok: true }),
         api: {
-            getPlayInfo: async () => ({ ok: true, data: info }),
-            getPlayInfoCached: async (guid) => ({ ok: true, data: { ...info, guid, media_guid: `media-${guid}` } }),
+            getPlayInfo: async (guid) => {
+                playInfoRequests.push(guid);
+                return { ok: true, data: info };
+            },
+            getPlayInfoCached: async (guid) => {
+                playInfoRequests.push(guid);
+                return { ok: true, data: { ...info, guid, media_guid: `media-${guid}` } };
+            },
             getEpisodeList: async () => ({ ok: true, data: episodes }),
             getItemList: async () => ({ ok: true, data: { list: items } }),
             savePlayRecord: async (record) => {
@@ -57,17 +66,52 @@ class FakePlayer {
         this.playResult = playResult;
         this.exitStatus = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
     }
-    playList(items, pos) {
-        this.items = items;
-        this.pos = pos;
-        return Promise.resolve(this.playResult);
+    async playList(list) {
+        this.list = list;
+        const ended = new Promise((resolve) => { this.endBeforeList = () => resolve(null); });
+        let arrived;
+        try {
+            arrived = await Promise.race([list, ended]);
+        } catch (error) {
+            this.listError = error;
+            return false;
+        }
+        if (!arrived) return false;
+        ({ items: this.items, pos: this.pos } = arrived);
+        this.loaded = true;
+        return this.playResult;
     }
-    stop() { this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus }); }
+    stop() {
+        if (!this.loaded) {
+            this.stopped = true;
+            this.endBeforeList?.();
+            return;
+        }
+        this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus });
+    }
+    exitBeforeList() {
+        this.endBeforeList();
+    }
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined } = {}) {
+function holdPlayInfo(fnMedia) {
+    const requested = deferred();
+    const released = deferred();
+    const getPlayInfo = fnMedia.api.getPlayInfo;
+    fnMedia.api.getPlayInfo = async (guid) => {
+        requested.resolve();
+        await released.promise;
+        return getPlayInfo(guid);
+    };
+    return { requested: requested.promise, release: released.resolve };
+}
+
+function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined, holdsPlayInfo = false } = {}) {
     const world = { fnMedia, players: [], proxyItems: [], prefetches: [] };
+    if (holdsPlayInfo) {
+        world.heldPlayInfo = holdPlayInfo(fnMedia);
+    }
     const play = createPlay({
         connect: connect ?? (async () => ({
             fnapi: fnMedia.api,
