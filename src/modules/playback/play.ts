@@ -52,23 +52,46 @@ async function startPlayback(deps: PlayDeps, request: PlayRequest, run: Playback
     }
 }
 
-async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: PlayRequest, run: PlaybackRun, timing: StartupTiming): Promise<boolean> {
+async function launchPlayback(deps: PlayDeps, request: PlayRequest, run: PlaybackRun, timing: StartupTiming): Promise<boolean> {
+    const enqueue = createWriteQueue();
+    let writer: RecordWriter | undefined;
+    const player = deps.launchPlayer({
+        onEvent: eventHandler(() => writer, enqueue, run, timing),
+        resumePosition,
+        loadSubtitles: async (itemGuid) => (writer ? writer.fnapi.downloadSubtitle(await writer.fnapi.getSubtitle(itemGuid)) : []),
+    });
+    if (!player) {
+        return false;
+    }
+
+    const prepared = (started: RecordWriter) => {
+        writer = started;
+    };
+    return run.start(player, () => player.playList(preparePlayList(deps, request, enqueue, timing, prepared)));
+}
+
+async function preparePlayList(
+    deps: PlayDeps,
+    { id, sourceIndex, restart }: PlayRequest,
+    enqueue: Enqueue,
+    timing: StartupTiming,
+    prepared: (writer: RecordWriter) => void,
+): Promise<{ items: PlayItem[]; pos: number }> {
     const { fnapi, openPlaybackSession } = await deps.connect();
 
     const response = await fnapi.getPlayInfo(id);
     if (!response.ok || !response.data) {
-        log.error('获取播放信息失败:', failureMessage(response));
-        return false;
+        throw new Error(`获取播放信息失败: ${failureMessage(response)}`);
     }
     const info = response.data;
     log.info('获取播放信息成功:', { guid: info.guid, type: info.type, parent_guid: info.parent_guid || '' });
     timing.startsWith(info.guid);
     timing.reached(PreparePhase.PLAY_INFO);
+    prepared(recordWriter(fnapi, info));
 
     let playList = await buildPlayList(fnapi, info);
     if (playList.length === 0) {
-        log.warn('播放列表为空');
-        return false;
+        throw new Error('播放列表为空');
     }
     timing.reached(PreparePhase.PLAY_LIST);
 
@@ -77,7 +100,12 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
         throw new Error('当前播放项不在生成的播放列表中');
     }
 
-    const enqueue = createWriteQueue();
+    const selectedSourceIndex = Number.isInteger(sourceIndex) && sourceIndex > 0 ? sourceIndex : 0;
+    const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid), { itemGuid: info.guid, sourceIndex: selectedSourceIndex });
+    timing.reached(PreparePhase.PLAYBACK_SESSION);
+    if (selectedSourceIndex > 0) {
+        log.info(`使用指定的播放源索引: ${selectedSourceIndex}`);
+    }
     if (restart === true) {
         log.info('从头播放', { itemGuid: info.guid, previousTs: playList[currentIndex].ts });
         const { duration } = playList[currentIndex];
@@ -85,27 +113,12 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
         playList[currentIndex] = { ...playList[currentIndex], ts: 0 };
     }
 
-    const selectedSourceIndex = Number.isInteger(sourceIndex) && sourceIndex > 0 ? sourceIndex : 0;
-    const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid), { itemGuid: info.guid, sourceIndex: selectedSourceIndex });
-    timing.reached(PreparePhase.PLAYBACK_SESSION);
-    if (selectedSourceIndex > 0) {
-        log.info(`使用指定的播放源索引: ${selectedSourceIndex}`);
-    }
     playList = playList.map((item, index) => ({
         ...item,
         playLink: index === currentIndex ? urlFor(item.itemGuid, selectedSourceIndex) : urlFor(item.itemGuid),
     }));
 
-    const player = deps.launchPlayer({
-        onEvent: eventHandler(recordWriter(fnapi, info), enqueue, run, timing),
-        resumePosition,
-        loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
-    });
-    if (!player) {
-        return false;
-    }
-
-    return run.start(player, () => player.playList(Promise.resolve({ items: playList, pos: currentIndex })));
+    return { items: playList, pos: currentIndex };
 }
 
 async function buildPlayList(fnapi: PlayApi, info: PlayInfo): Promise<PlayItem[]> {
@@ -213,8 +226,8 @@ async function clearPlayRecord(fnapi: PlayApi, info: PlayInfo, duration: number)
     }
 }
 
-async function finishPlayItem(writer: RecordWriter, status: PlayStatusData): Promise<void> {
-    if (status.itemGuid.length === 0) {
+async function finishPlayItem(writer: RecordWriter | undefined, status: PlayStatusData): Promise<void> {
+    if (!writer || status.itemGuid.length === 0) {
         return;
     }
 
@@ -232,23 +245,24 @@ async function finishPlayItem(writer: RecordWriter, status: PlayStatusData): Pro
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(writer: RecordWriter, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
+function eventHandler(writer: () => RecordWriter | undefined, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
     return async (...[type, data]: PlayerEvent) => {
         switch (type) {
             case EventType.PROGRESS: {
                 const progress = { ...data };
-                if (progress.itemGuid.length === 0) {
+                const progressWriter = writer();
+                if (progress.itemGuid.length === 0 || !progressWriter) {
                     log.info('process itemguid is empty');
                     return;
                 }
-                await enqueue({ itemGuid: progress.itemGuid, kind: 'progress', write: () => reportPlayRecord(writer, progress) });
+                await enqueue({ itemGuid: progress.itemGuid, kind: 'progress', write: () => reportPlayRecord(progressWriter, progress) });
                 break;
             }
 
             case EventType.ITEM_END: {
                 const endedItem = { ...data };
                 log.info('播放项结束:', endedItem);
-                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(writer, endedItem) });
+                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(writer(), endedItem) });
                 break;
             }
 
@@ -262,7 +276,7 @@ function eventHandler(writer: RecordWriter, enqueue: Enqueue, run: PlaybackRun, 
 
             case EventType.EXIT:
                 timing.ended();
-                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(writer, data) }));
+                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(writer(), data) }));
                 break;
 
             default:
@@ -280,7 +294,7 @@ function exitWriteKind(event: PlayExitData): WriteKind {
     return isAbnormalExit(event) ? 'other' : 'final';
 }
 
-async function handleExit(writer: RecordWriter, event: PlayExitData): Promise<void> {
+async function handleExit(writer: RecordWriter | undefined, event: PlayExitData): Promise<void> {
     if (isAbnormalExit(event)) {
         log.error(`播放器异常退出 (code ${event.code})`);
         return;

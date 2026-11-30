@@ -68,12 +68,12 @@ function failingPlayInfo() {
     return fnMedia;
 }
 
-test('a play that fails before MPV is launched logs one startup timing line with only the phases before MPV it reached', async (t) => {
+test('a play that fails before its play list arrives logs one startup timing line with only the phases it reached', async (t) => {
     const cases = [
         ['play info is unavailable', { fnMedia: failingPlayInfo() }, '开播耗时（播放项 requested-id，没开始播放）：没有到达任何阶段'],
         ['the play list is empty', { fnMedia: fakeFnMedia({ episodes: [] }) }, '开播耗时（播放项 ep-2，没开始播放）：播放信息 0ms'],
         ['the play item is not in the play list', { fnMedia: fakeFnMedia({ episodes: [listItem('ep-1')] }) }, '开播耗时（播放项 ep-2，没开始播放）：播放信息 0ms，播放列表 0ms'],
-        ['MPV is not found', { mpvFound: false }, '开播耗时（播放项 ep-2，没开始播放）：播放信息 0ms，播放列表 0ms，播放会话 0ms'],
+        ['MPV is not found', { mpvFound: false }, '开播耗时（播放项 requested-id，没开始播放）：没有到达任何阶段'],
         ['there is no valid login', { connect: async () => { throw new Error('无法找到有效的服务器登录配置'); } }, '开播耗时（播放项 requested-id，没开始播放）：没有到达任何阶段'],
     ];
     for (const [name, options, expected] of cases) {
@@ -110,6 +110,27 @@ test('a play logs when it got the play info, the play list and the playback sess
     await playbackState.stopPlaybackAndWait();
 
     assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：播放信息 40ms，播放列表 90ms，播放会话 130ms，MPV 就绪 300ms，开始加载 500ms，首帧 900ms，开始出声 1200ms']);
+});
+
+test('MPV can be ready before the play info, the play list and the playback session arrive, and the line keeps the order they were reached in', async (t) => {
+    const timingLines = timedStartupLines(t);
+    const fnMedia = fakeFnMedia();
+    let releasePlayInfo;
+    const playInfoHeld = new Promise((resolve) => { releasePlayInfo = resolve; });
+    const getPlayInfo = fnMedia.api.getPlayInfo;
+    fnMedia.api.getPlayInfo = (guid) => playInfoHeld.then(() => getPlayInfo(guid));
+    const world = setup(t, { fnMedia });
+    const playing = world.play({ id: 'ep-2' });
+    await new Promise(setImmediate);
+
+    reachPhases(t, emittedBy(world.players[0]), [[60, MPV_READY]]);
+    t.mock.timers.setTime(200);
+    releasePlayInfo();
+    await playing;
+    reachPhases(t, emittedBy(world.players[0]), [[300, ITEM_LOADING], [700, FIRST_FRAME], [900, PLAYING]]);
+    await playbackState.stopPlaybackAndWait();
+
+    assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：MPV 就绪 60ms，播放信息 200ms，播放列表 200ms，播放会话 200ms，开始加载 300ms，首帧 700ms，开始出声 900ms']);
 });
 
 test('a play from the start reaches the playback session without waiting for clearing the play record', async (t) => {

@@ -4,20 +4,44 @@ const { setTimeout: delay } = require('node:timers/promises');
 const playbackState = require('../dest/modules/playback/playbackState.js');
 const { MpvPlayer } = require('../dest/modules/players/index.js');
 const { fakeMpvProcesses } = require('./helpers/fakeMpvProcess.cjs');
-const { setup, startupTimingLines } = require('./helpers/playWorld.cjs');
+const { fakeFnMedia, setup, startupTimingLines } = require('./helpers/playWorld.cjs');
 
-function withMpvPlayer() {
-    const processes = fakeMpvProcesses();
-    return { processes, newPlayer: (options) => new MpvPlayer({ createMpvProcess: processes.createMpvProcess, ...options }) };
+function withMpvPlayer(processes) {
+    return (options) => new MpvPlayer({ createMpvProcess: processes.createMpvProcess, ...options });
 }
 
 async function playInMpv(t, request) {
-    const mpv = withMpvPlayer();
-    const world = setup(t, { newPlayer: mpv.newPlayer });
+    const processes = fakeMpvProcesses();
+    const world = setup(t, { newPlayer: withMpvPlayer(processes) });
     await world.play(request);
     await delay(10);
-    return { world, mpv: mpv.processes.last() };
+    return { world, mpv: processes.last() };
 }
+
+test('MPV is started and ready while the play info is still pending, and opens episode 2 once it arrives', async (t) => {
+    const timingLines = startupTimingLines(t);
+    const fnMedia = fakeFnMedia();
+    let releasePlayInfo;
+    const playInfoHeld = new Promise((resolve) => { releasePlayInfo = resolve; });
+    const getPlayInfo = fnMedia.api.getPlayInfo;
+    fnMedia.api.getPlayInfo = (guid) => playInfoHeld.then(() => getPlayInfo(guid));
+    const processes = fakeMpvProcesses();
+    const world = setup(t, { fnMedia, newPlayer: withMpvPlayer(processes) });
+    const playing = world.play({ id: 'ep-2' });
+    await delay(10);
+
+    const mpv = processes.last();
+    assert.equal(mpv.started, true);
+    assert.deepEqual(mpv.opened, []);
+
+    releasePlayInfo();
+    await playing;
+    await delay(10);
+    assert.deepEqual(mpv.opened, ['http://127.0.0.1:1234/ep-2']);
+    await playbackState.stopPlaybackAndWait();
+
+    assert.match(timingLines()[0], /^开播耗时（播放项 ep-2，没开始播放）：MPV 就绪 \d+ms，播放信息 \d+ms，播放列表 \d+ms，播放会话 \d+ms/);
+});
 
 test('MPV starting to play episode 2 and then moving on to episode 3 logs one startup timing line for episode 2', async (t) => {
     const timingLines = startupTimingLines(t);
@@ -31,7 +55,9 @@ test('MPV starting to play episode 2 and then moving on to episode 3 logs one st
     await playbackState.stopPlaybackAndWait();
 
     assert.equal(timingLines().length, 1);
-    assert.match(timingLines()[0], /^开播耗时（播放项 ep-2）：播放信息 \d+ms，播放列表 \d+ms，播放会话 \d+ms，MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
+    for (const phase of ['播放信息', '播放列表', '播放会话', 'MPV 就绪', '开始加载', '首帧', '开始出声']) {
+        assert.match(timingLines()[0], new RegExp(`^开播耗时（播放项 ep-2）：.*${phase} \\d+ms`));
+    }
 });
 
 test('closing MPV before episode 2 starts playing writes nothing but a requested restart', async (t) => {

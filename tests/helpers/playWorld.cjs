@@ -66,10 +66,28 @@ class FakePlayer {
         this.exitStatus = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
     }
     async playList(list) {
-        ({ items: this.items, pos: this.pos } = await list);
+        this.list = list;
+        const stopped = new Promise((resolve) => { this.stopBeforeList = () => resolve(null); });
+        let arrived;
+        try {
+            arrived = await Promise.race([list, stopped]);
+        } catch (error) {
+            this.listError = error;
+            return false;
+        }
+        if (!arrived) return false;
+        ({ items: this.items, pos: this.pos } = arrived);
+        this.loaded = true;
         return this.playResult;
     }
-    stop() { this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus }); }
+    stop() {
+        if (!this.loaded) {
+            this.stopped = true;
+            this.stopBeforeList?.();
+            return;
+        }
+        this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus });
+    }
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
