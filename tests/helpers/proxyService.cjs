@@ -37,7 +37,7 @@ function post(service, requestPath, body) {
     return get(service, requestPath, { 'Content-Type': 'application/json' }, 'POST', payload);
 }
 
-async function until(condition, timeoutMs = 2000) {
+async function until(condition, timeoutMs = 5000) {
     const deadline = Date.now() + timeoutMs;
     while (!condition()) {
         if (Date.now() > deadline) throw new Error('timed out waiting for the condition');

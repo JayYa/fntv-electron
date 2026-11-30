@@ -7,7 +7,7 @@ import { isNearEnd, resumePosition } from './nearEnd';
 import type { PlaybackPrefetch } from '../proxy_service/playbackSessions';
 import type { PlayRequest } from './playRequest';
 import type { PlaybackRun } from './playbackState';
-import { createWriteQueue, WriteKind, WriteQueue } from './writeQueue';
+import { createWriteQueue, Enqueue, WriteKind } from './writeQueue';
 import { PreparePhase, startupTiming, StartupTiming } from './startupTiming';
 
 export type PlayApi = Pick<ApiService,
@@ -220,7 +220,7 @@ async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<v
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(fnapi: PlayApi, enqueue: WriteQueue, run: PlaybackRun, timing: StartupTiming) {
+function eventHandler(fnapi: PlayApi, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
     return async (...[type, data]: PlayerEvent) => {
         switch (type) {
             case EventType.PROGRESS: {

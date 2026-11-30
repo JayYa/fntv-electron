@@ -7,7 +7,7 @@ import type { StreamResponse } from '../fn_api/core/types';
 import { CLOUD_TYPE_115, forward115, RateLimiter } from './cloud115';
 import { cloudDirectTarget, directLinkOf } from './directLink';
 import { forward } from './forward';
-import type { PlaybackPrefetch, PlaybackSession, PlaybackSessionStore } from './playbackSessions';
+import type { PlaybackSession, PlaybackSessionInput, PlaybackSessionStore, PrefetchTarget } from './playbackSessions';
 import { CLOUD_TYPE_QUARK, FileMeta, forwardQuark } from './quark';
 import type { ProxyLog } from './log';
 import { sendJson } from './respond';
@@ -36,12 +36,12 @@ function stringToUuid(value: string): string {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const PLAY_INFO_FAILED = { error: 'Failed to get play info', reason: '获取播放信息失败或为空' };
-const STREAM_FAILED = { error: 'Failed to get stream', reason: '获取视频流失败' };
+const PLAY_INFO_FAILED = { responseError: 'Failed to get play info', logMessage: '获取播放信息失败或为空' };
+const STREAM_FAILED = { responseError: 'Failed to get stream', logMessage: '获取视频流失败' };
 
 type StreamLookup =
     | { ok: true; mediaGuid: string; stream: StreamResponse | undefined }
-    | { ok: false; error: string; reason: string };
+    | { ok: false; responseError: string; logMessage: string };
 
 async function lookupStream(api: FnApiClient, session: PlaybackSession, itemGuid: string, sourceIndex: number): Promise<StreamLookup> {
     const list = await api.getStreamListCached(itemGuid);
@@ -57,12 +57,24 @@ async function lookupStream(api: FnApiClient, session: PlaybackSession, itemGuid
     return { ok: true, mediaGuid, stream: stream.data };
 }
 
-export function prefetchStream(session: PlaybackSession, prefetch: PlaybackPrefetch, deps: SessionApiDeps): void {
-    lookupStream(sessionApiClient(session, deps), session, prefetch.itemGuid, prefetch.sourceIndex).then((lookup) => {
-        if (!lookup.ok) deps.log.warn(`预取取流信息失败: itemGuid=${prefetch.itemGuid}, ${lookup.reason}`);
-    }, (error) => {
-        deps.log.warn(`预取取流信息失败: itemGuid=${prefetch.itemGuid}, ${error?.code ?? error?.name ?? ''}`);
+function errorLabel(error: unknown): string {
+    if (!(error instanceof Error)) return typeof error;
+    const { code } = error as NodeJS.ErrnoException;
+    return code ?? error.name;
+}
+
+function prefetchStream({ session, itemGuid, sourceIndex }: PrefetchTarget, deps: SessionApiDeps): void {
+    lookupStream(sessionApiClient(session, deps), session, itemGuid, sourceIndex).then((lookup) => {
+        if (!lookup.ok) deps.log.warn(`预取取流信息失败: itemGuid=${itemGuid}, ${lookup.logMessage}`);
+    }, (error: unknown) => {
+        deps.log.warn(`预取取流信息失败: itemGuid=${itemGuid}, ${errorLabel(error)}`);
     });
+}
+
+export function createPlaybackSession(input: PlaybackSessionInput, deps: PlayVideoDeps): string {
+    const { id, prefetch } = deps.sessions.create(input);
+    if (prefetch) prefetchStream(prefetch, deps);
+    return id;
 }
 
 function logStartupTiming(res: http.ServerResponse, itemGuid: string, sinceCreatedMs: number, log: ProxyLog): void {
@@ -103,8 +115,8 @@ export async function handlePlayVideo(
     const api = sessionApiClient(session, deps);
     const lookup = await lookupStream(api, session, itemGuid, sourceIndex);
     if (!lookup.ok) {
-        deps.log.error(lookup.reason);
-        sendJson(res, 500, { error: lookup.error });
+        deps.log.error(lookup.logMessage);
+        sendJson(res, 500, { error: lookup.responseError });
         return;
     }
     const { mediaGuid, stream } = lookup;
