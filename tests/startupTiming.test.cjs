@@ -112,14 +112,18 @@ test('a play logs when it got the play info, the play list and the playback sess
     assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：播放信息 40ms，播放列表 90ms，播放会话 130ms，MPV 就绪 300ms，开始加载 500ms，首帧 900ms，开始出声 1200ms']);
 });
 
-test('a play from the start shows clearing the play record between the play list and the playback session', async (t) => {
+test('a play from the start reaches the playback session without waiting for clearing the play record', async (t) => {
     const timingLines = timedStartupLines(t);
-    const fnMedia = slowFnMedia(t, { getPlayInfo: 40, getEpisodeList: 90, savePlayRecord: 250 });
-    const world = setup(t, { fnMedia, onPlaybackSession: () => t.mock.timers.setTime(260) });
+    const fnMedia = slowFnMedia(t, { getPlayInfo: 40, getEpisodeList: 90 });
+    let clearDone;
+    fnMedia.saveResult = () => new Promise((resolve) => { clearDone = () => resolve({ ok: true }); });
+    const world = setup(t, { fnMedia, onPlaybackSession: () => t.mock.timers.setTime(130) });
     await world.play({ id: 'ep-2', restart: true });
+    t.mock.timers.setTime(400);
+    clearDone();
     await playbackState.stopPlaybackAndWait();
 
-    assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2，没开始播放）：播放信息 40ms，播放列表 90ms，播放会话 260ms']);
+    assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2，没开始播放）：播放信息 40ms，播放列表 90ms，播放会话 130ms']);
 });
 
 test('the phases before MPV are logged in the order they are reached, each at most once, on the same line as the MPV phases', (t) => {

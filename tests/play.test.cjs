@@ -70,23 +70,40 @@ test('the player resumes from the play record unless it is near end', async (t) 
     assert.equal(options.resumePosition({ ...items[1], ts: 1480 }), 0);
 });
 
-test('restart clears the play record before playing and does not resume', async (t) => {
-    const world = setup(t);
+test('restart launches the player before clearing the play record completes, and the clear is written before the first progress', async (t) => {
+    const fnMedia = fakeFnMedia();
+    const clearing = deferred();
+    fnMedia.saveResult = (record) => (record.ts === 0 ? clearing.promise : Promise.resolve({ ok: true }));
+    const world = setup(t, { fnMedia });
     await world.play({ id: 'ep-2', restart: true });
 
-    assert.deepEqual(world.fnMedia.writes, [['savePlayRecord', 'ep-2', 0]]);
+    assert.equal(world.players.length, 1);
     const { options, items } = world.players[0];
     assert.equal(options.resumePosition(items[1]), 0);
+
+    const progress = world.players[0].emit(EventType.PROGRESS, status('ep-2', 30));
+    await settle();
+    assert.deepEqual(fnMedia.writes, [['savePlayRecord', 'ep-2', 0]]);
+
+    clearing.resolve({ ok: true });
+    await progress;
+    assert.deepEqual(fnMedia.writes, [['savePlayRecord', 'ep-2', 0], ['savePlayRecord', 'ep-2', 30]]);
+    assert.equal(fnMedia.stored['ep-2'], 30);
 });
 
-test('restart still plays when clearing the play record fails', async (t) => {
+test('restart still plays and reports progress when clearing the play record fails, with one warning', async (t) => {
+    const warnings = [];
+    t.mock.method(require('../dest/modules/logger/index.js'), 'warn', (...args) => warnings.push(args.join(' ')));
     const fnMedia = fakeFnMedia();
-    fnMedia.saveResult = async () => ({ ok: false, failure: { kind: 'failed', message: 'network down' } });
+    fnMedia.saveResult = async (record) => (record.ts === 0 ? { ok: false, failure: { kind: 'failed', message: 'network down' } } : { ok: true });
     const world = setup(t, { fnMedia });
     await world.play({ id: 'ep-2', restart: true });
 
     assert.equal(world.players.length, 1);
     assert.equal(world.players[0].items[1].ts, 0);
+    await world.players[0].emit(EventType.PROGRESS, status('ep-2', 30));
+    assert.equal(fnMedia.stored['ep-2'], 30);
+    assert.deepEqual(warnings, ['清零播放进度失败: network down']);
 });
 
 test('progress is reported as a play record for the play item it belongs to', async (t) => {

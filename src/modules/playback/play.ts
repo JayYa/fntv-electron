@@ -7,7 +7,7 @@ import { isNearEnd, resumePosition } from './nearEnd';
 import type { PlaybackPrefetch } from '../proxy_service/playbackSessions';
 import type { PlayRequest } from './playRequest';
 import type { PlaybackRun } from './playbackState';
-import { createWriteQueue, WriteKind } from './writeQueue';
+import { createWriteQueue, WriteKind, WriteQueue } from './writeQueue';
 import { PreparePhase, startupTiming, StartupTiming } from './startupTiming';
 
 export type PlayApi = Pick<ApiService,
@@ -72,9 +72,11 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
         throw new Error('当前播放项不在生成的播放列表中');
     }
 
+    const enqueue = createWriteQueue();
     if (restart === true) {
         log.info('从头播放', { itemGuid: info.guid, previousTs: playList[currentIndex].ts });
-        await clearPlayRecord(fnapi, info, playList[currentIndex].duration);
+        const { duration } = playList[currentIndex];
+        void enqueue({ itemGuid: info.guid, kind: 'other', write: () => clearPlayRecord(fnapi, info, duration) });
         playList[currentIndex] = { ...playList[currentIndex], ts: 0 };
     }
 
@@ -90,7 +92,7 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
     }));
 
     const player = deps.launchPlayer({
-        onEvent: eventHandler(fnapi, run, timing),
+        onEvent: eventHandler(fnapi, enqueue, run, timing),
         resumePosition,
         loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
     });
@@ -218,9 +220,7 @@ async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<v
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(fnapi: PlayApi, run: PlaybackRun, timing: StartupTiming) {
-    const enqueue = createWriteQueue();
-
+function eventHandler(fnapi: PlayApi, enqueue: WriteQueue, run: PlaybackRun, timing: StartupTiming) {
     return async (...[type, data]: PlayerEvent) => {
         switch (type) {
             case EventType.PROGRESS: {
