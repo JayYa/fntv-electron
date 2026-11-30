@@ -100,7 +100,7 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
         return false;
     }
 
-    return run.start(player, () => player.playList(playList, currentIndex));
+    return run.start(player, () => player.playList(Promise.resolve({ items: playList, pos: currentIndex })));
 }
 
 async function buildPlayList(fnapi: PlayApi, info: PlayInfo): Promise<PlayItem[]> {

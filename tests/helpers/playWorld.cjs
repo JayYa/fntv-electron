@@ -57,10 +57,9 @@ class FakePlayer {
         this.playResult = playResult;
         this.exitStatus = { itemGuid: '', ts: 0, duration: 0, percentage: 0 };
     }
-    playList(items, pos) {
-        this.items = items;
-        this.pos = pos;
-        return Promise.resolve(this.playResult);
+    async playList(list) {
+        ({ items: this.items, pos: this.pos } = await list);
+        return this.playResult;
     }
     stop() { this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus }); }
     emit(type, data) { return this.options.onEvent(type, data); }

@@ -19,6 +19,8 @@ function playlistOf(itemGuids) {
     }));
 }
 
+const listed = (items, pos) => Promise.resolve({ items, pos });
+
 const twoItems = () => playlistOf(['item 1', 'item-2']);
 const threeItems = () => playlistOf(['item 1', 'item-2', 'item-3']);
 
@@ -39,7 +41,7 @@ function newPlayer(t, { mpvOptions, ...overrides } = {}) {
 
 async function startPlaying(t, items, overrides) {
     const started = newPlayer(t, overrides);
-    assert.equal(await started.player.playList(items, 0), true);
+    assert.equal(await started.player.playList(listed(items, 0)), true);
     return { ...started, mpv: started.processes.last() };
 }
 
@@ -53,4 +55,4 @@ function useMockTimers(t) {
     };
 }
 
-module.exports = { playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers };
+module.exports = { listed, playItem, twoItems, threeItems, newPlayer, startPlaying, useMockTimers };

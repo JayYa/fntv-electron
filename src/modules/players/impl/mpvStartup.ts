@@ -2,13 +2,15 @@ import { StartupPhase } from '../types';
 
 export class MpvStartup {
     private itemGuid: string | null = null;
+    private over = false;
     private phase: StartupPhase | null = null;
     private openedAtResumePositionItemGuid: string | null = null;
 
     constructor(private readonly onPhase: (phase: StartupPhase) => void) {}
 
-    begin(itemGuid: string | null): void {
+    startsAt(itemGuid: string | null): void {
         this.itemGuid = itemGuid;
+        this.over ||= itemGuid === null;
     }
 
     mpvReady(): void {
@@ -29,7 +31,7 @@ export class MpvStartup {
 
     itemLoading(itemGuid: string): void {
         if (itemGuid !== this.itemGuid) {
-            this.itemGuid = null;
+            this.over = true;
             return;
         }
         if (this.phase === StartupPhase.MPV_READY) {
@@ -50,13 +52,11 @@ export class MpvStartup {
     }
 
     private reach(phase: StartupPhase): void {
-        if (this.itemGuid === null) {
+        if (this.over) {
             return;
         }
         this.phase = phase;
-        if (phase === StartupPhase.PLAYING) {
-            this.itemGuid = null;
-        }
+        this.over = phase === StartupPhase.PLAYING;
         this.onPhase(phase);
     }
 }

@@ -26,6 +26,11 @@ export interface PlayItem {
     playLink: string;
 }
 
+export type PlayList = {
+    items: PlayItem[];
+    pos: number;
+}
+
 export type PlayStatusData = {
     itemGuid: string;
     ts: number;
@@ -64,6 +69,6 @@ export type Config = {
 }
 
 export interface Player {
-    playList(items: PlayItem[], pos: number): Promise<boolean>;
+    playList(list: Promise<PlayList>): Promise<boolean>;
     stop(): void;
 }
