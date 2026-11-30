@@ -4,6 +4,7 @@ import * as log from '../../modules/logger';
 import * as preferences from '../../modules/fn_config/preferences';
 import { CreatePlaybackSessionRequest, PROXY_HOST, ProxyMessage } from '../../modules/proxy_service/control';
 import { writeProxyLog } from '../../modules/proxy_service/log';
+import type { PlaybackPrefetch } from '../../modules/proxy_service/playbackSessions';
 import type { PlaybackUrl } from '../../modules/playback/play';
 import type { CurrentConnection } from './currentLogin';
 import { ProxyControlClient } from './proxyControlClient';
@@ -39,7 +40,7 @@ export interface ProxyStartOptions {
 
 export interface Proxy {
     start(options: ProxyStartOptions): Promise<void>;
-    openPlaybackSession(connection: CurrentConnection, itemGuids: string[]): Promise<PlaybackUrl>;
+    openPlaybackSession(connection: CurrentConnection, itemGuids: string[], prefetch?: PlaybackPrefetch): Promise<PlaybackUrl>;
     shutdown(): Promise<void>;
 }
 
@@ -142,7 +143,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
             await startOnce();
         },
 
-        async openPlaybackSession(connection, itemGuids) {
+        async openPlaybackSession(connection, itemGuids, prefetch) {
             const current = running;
             if (!current) throw new Error('Proxy 未运行');
             const session = await current.control.createPlaybackSession({
@@ -153,6 +154,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
                 skipVerify: connection.trustedHost,
                 useNasLocal: deps.useNasLocal(),
                 itemGuids,
+                ...(prefetch ? { prefetch } : {}),
             });
             return playbackUrl(current.port, session);
         },

@@ -50,6 +50,17 @@ test('the chosen media source applies only to the requested play item', async (t
     ]);
 });
 
+test('the Proxy prefetches the stream of the requested play item and its chosen media source', async (t) => {
+    const chosen = setup(t);
+    await chosen.play({ id: 'ep-2', sourceIndex: 2 });
+    assert.deepEqual(chosen.prefetches, [{ itemGuid: 'ep-2', sourceIndex: 2 }]);
+    await playbackState.stopPlaybackAndWait();
+
+    const invalid = setup(t);
+    await invalid.play({ id: 'ep-2', sourceIndex: -1 });
+    assert.deepEqual(invalid.prefetches, [{ itemGuid: 'ep-2', sourceIndex: 0 }]);
+});
+
 test('the player resumes from the play record unless it is near end', async (t) => {
     const world = setup(t);
     await world.play({ id: 'ep-2' });

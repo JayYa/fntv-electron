@@ -4,6 +4,11 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_PLAYLIST_ITEMS = 10000;
 const MAX_ACCESS_COOKIE_LENGTH = 16384;
 
+export interface PlaybackPrefetch {
+    itemGuid: string;
+    sourceIndex: number;
+}
+
 export interface PlaybackSessionInput {
     token: string;
     account: string;
@@ -12,6 +17,7 @@ export interface PlaybackSessionInput {
     skipVerify: boolean;
     useNasLocal: boolean;
     itemGuids: string[];
+    prefetch?: PlaybackPrefetch;
 }
 
 export interface PlaybackSession {

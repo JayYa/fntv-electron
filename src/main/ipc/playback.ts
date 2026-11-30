@@ -29,7 +29,7 @@ async function connect(): ReturnType<PlayDeps['connect']> {
 
     return {
         fnapi: new fn.ApiService(connection.baseUrl, connection.token),
-        openPlaybackSession: (itemGuids) => proxy.openPlaybackSession(connection, itemGuids),
+        openPlaybackSession: (itemGuids, prefetch) => proxy.openPlaybackSession(connection, itemGuids, prefetch),
     };
 }
 

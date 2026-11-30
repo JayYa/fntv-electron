@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { startFakeFnMedia } = require('./helpers/fakeFnMedia.cjs');
-const { SERVICE_DIR, MEDIA, startProxy, get, sessionInput } = require('./helpers/proxyService.cjs');
+const { SERVICE_DIR, MEDIA, startProxy, get, sessionInput, until } = require('./helpers/proxyService.cjs');
 
 const { handleControlRequest } = require(path.join(SERVICE_DIR, 'control.js'));
 const { ProxyControlClient } = require('../dest/main/common/proxyControlClient.js');
@@ -50,6 +50,20 @@ test('the main process sends the playback session fields unchanged', async (t) =
         useNasLocal: true,
         itemGuids: ['item-1', 'item-2'],
     });
+});
+
+test('the prefetch of a playback session reaches the Proxy unchanged and starts the stream lookup of the chosen source', async (t) => {
+    const nas = await startFakeFnMedia(t, { media: { 'media-0': MEDIA, 'media-1': MEDIA }, streams: { 'item-2': ['media-0', 'media-1'] } });
+    const { service } = await startProxy(t);
+    const { client, sent } = connect(service);
+
+    await client.createPlaybackSession(sessionInput(nas, { itemGuids: ['item-1', 'item-2'], prefetch: { itemGuid: 'item-2', sourceIndex: 1 } }));
+
+    assert.deepEqual(sent[0].input.prefetch, { itemGuid: 'item-2', sourceIndex: 1 });
+    await until(() => nas.requests.some((request) => request.path === '/v/api/v1/stream'));
+    const stream = nas.requests.find((request) => request.path === '/v/api/v1/stream');
+    assert.equal(JSON.parse(stream.body).media_guid, 'media-1');
+    assert.deepEqual(nas.requests.filter((request) => request.path.startsWith('/v/api/v1/stream/list/')).map((request) => request.path), ['/v/api/v1/stream/list/item-2']);
 });
 
 test('invalid session input is rejected with the Proxy error message', async (t) => {

@@ -4,6 +4,7 @@ import type { FnApiResult } from '../fn_api/core/request';
 import { EventHandler, EventType, Player, PlayerEvent, PlayExitData, PlayItem, PlayStatusData } from '../players/types';
 import * as log from '../logger';
 import { isNearEnd, resumePosition } from './nearEnd';
+import type { PlaybackPrefetch } from '../proxy_service/playbackSessions';
 import type { PlayRequest } from './playRequest';
 import type { PlaybackRun } from './playbackState';
 import { createWriteQueue, WriteKind } from './writeQueue';
@@ -24,7 +25,7 @@ export type PlayerOptions = {
 export interface PlayDeps {
     connect(): Promise<{
         fnapi: PlayApi;
-        openPlaybackSession(itemGuids: string[]): Promise<PlaybackUrl>;
+        openPlaybackSession(itemGuids: string[], prefetch: PlaybackPrefetch): Promise<PlaybackUrl>;
     }>;
     launchPlayer(options: PlayerOptions): Player | undefined;
 }
@@ -77,9 +78,9 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
         playList[currentIndex] = { ...playList[currentIndex], ts: 0 };
     }
 
-    const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid));
-    timing.reached(PreparePhase.PLAYBACK_SESSION);
     const selectedSourceIndex = Number.isInteger(sourceIndex) && sourceIndex > 0 ? sourceIndex : 0;
+    const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid), { itemGuid: info.guid, sourceIndex: selectedSourceIndex });
+    timing.reached(PreparePhase.PLAYBACK_SESSION);
     if (selectedSourceIndex > 0) {
         log.info(`使用指定的播放源索引: ${selectedSourceIndex}`);
     }

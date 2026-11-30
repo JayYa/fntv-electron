@@ -105,8 +105,8 @@ async function crashAndFailRestarts(t, world, failures) {
     }
 }
 
-async function openSession(world, itemGuids = ['item-1']) {
-    const opening = world.proxy.openPlaybackSession(CONNECTION, itemGuids);
+async function openSession(world, itemGuids = ['item-1'], prefetch = undefined) {
+    const opening = world.proxy.openPlaybackSession(CONNECTION, itemGuids, prefetch);
     await Promise.resolve();
     const request = world.latest().answerSession();
     return { urlFor: await opening, request };
@@ -115,7 +115,7 @@ async function openSession(world, itemGuids = ['item-1']) {
 test('a playback session opened for the current login gives MPV URLs on the port the Proxy reported', async (t) => {
     const world = await startedOn(t, 41234, { nasLocalProxy: true });
 
-    const { urlFor, request } = await openSession(world, ['item-1', 'item-2']);
+    const { urlFor, request } = await openSession(world, ['item-1', 'item-2'], { itemGuid: 'item-2', sourceIndex: 1 });
 
     assert.deepEqual(request.input, {
         token: 'token-1',
@@ -125,6 +125,7 @@ test('a playback session opened for the current login gives MPV URLs on the port
         skipVerify: true,
         useNasLocal: true,
         itemGuids: ['item-1', 'item-2'],
+        prefetch: { itemGuid: 'item-2', sourceIndex: 1 },
     });
     assert.equal(urlFor('item/2', 2), `http://127.0.0.1:41234/api/v1/playvideo/item%2F2?session=${SESSION}&sourceIndex=2`);
     assert.equal(urlFor('item-1', 0), `http://127.0.0.1:41234/api/v1/playvideo/item-1?session=${SESSION}`);
