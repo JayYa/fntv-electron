@@ -1,6 +1,7 @@
 const http = require('node:http');
 const https = require('node:https');
-const { serveBytes, json, ok, numberConnections } = require('./fakeFnMedia.cjs');
+const { serveBytes, json, ok } = require('./fakeFnMedia.cjs');
+const { numberConnections } = require('./connections.cjs');
 
 async function startFakeDirectLink(t, { media, handler, tls } = {}) {
     const requests = [];

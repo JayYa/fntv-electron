@@ -1,5 +1,6 @@
 const http = require('node:http');
 const https = require('node:https');
+const { numberConnections } = require('./connections.cjs');
 
 function json(res, body) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -40,13 +41,6 @@ function serveBytes(req, res, bytes, extraHeaders = {}) {
     res.setHeader('Content-Range', `bytes ${start}-${end}/${bytes.length}`);
     res.setHeader('Content-Length', end - start + 1);
     res.end(bytes.subarray(start, end + 1));
-}
-
-function numberConnections(server) {
-    const ids = new WeakMap();
-    let count = 0;
-    server.on(server instanceof https.Server ? 'secureConnection' : 'connection', (socket) => ids.set(socket, ++count));
-    return (socket) => ids.get(socket);
 }
 
 async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, handlers = {}, tls } = {}) {
@@ -104,4 +98,4 @@ async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, ha
     };
 }
 
-module.exports = { startFakeFnMedia, serveBytes, json, ok, numberConnections };
+module.exports = { startFakeFnMedia, serveBytes, json, ok };

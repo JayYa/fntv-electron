@@ -46,7 +46,8 @@ test('after MPV leaves in the middle of a chunk the next chunk comes whole over 
 
     assert.equal(next.status, 206);
     assert.ok(next.body.equals(FILE.subarray(MIB, 2 * MIB)));
-    const [abandoned, retried] = drive.requests.slice(-2);
+    const abandoned = drive.requests.find((request) => request.headers.range === `bytes=0-${10 * MIB - 1}`);
+    const retried = drive.requests.find((request) => request.headers.range === `bytes=${MIB}-${2 * MIB - 1}`);
     assert.notEqual(retried.connection, abandoned.connection);
 });
 
