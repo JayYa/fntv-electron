@@ -17,7 +17,9 @@ interface Pending extends WriteTask {
     settle(): void;
 }
 
-export function createWriteQueue(): (task: WriteTask) => Promise<void> {
+export type WriteQueue = (task: WriteTask) => Promise<void>;
+
+export function createWriteQueue(): WriteQueue {
     let pending: Pending[] = [];
     let running = false;
 
