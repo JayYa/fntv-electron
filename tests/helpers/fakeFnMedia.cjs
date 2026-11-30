@@ -42,12 +42,19 @@ function serveBytes(req, res, bytes, extraHeaders = {}) {
     res.end(bytes.subarray(start, end + 1));
 }
 
+function numberConnections(server) {
+    const ids = new WeakMap();
+    let count = 0;
+    server.on(server instanceof https.Server ? 'secureConnection' : 'connection', (socket) => ids.set(socket, ++count));
+    return (socket) => ids.get(socket);
+}
+
 async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, handlers = {}, tls } = {}) {
     const requests = [];
     const listener = async (req, res) => {
         const url = new URL(req.url, 'http://fake');
         const body = await readBody(req);
-        const record = { method: req.method, path: url.pathname, search: url.search, headers: req.headers, body };
+        const record = { method: req.method, path: url.pathname, search: url.search, headers: req.headers, body, connection: connectionId(req.socket) };
         requests.push(record);
 
         const listMatch = /^\/v\/api\/v1\/stream\/list\/(.+)$/.exec(url.pathname);
@@ -83,6 +90,7 @@ async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, ha
         res.end();
     };
     const server = tls ? https.createServer(tls, listener) : http.createServer(listener);
+    const connectionId = numberConnections(server);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise((resolve) => {
         server.closeAllConnections();
@@ -96,4 +104,4 @@ async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, ha
     };
 }
 
-module.exports = { startFakeFnMedia, serveBytes, json, ok };
+module.exports = { startFakeFnMedia, serveBytes, json, ok, numberConnections };

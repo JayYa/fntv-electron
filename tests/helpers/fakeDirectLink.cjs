@@ -1,16 +1,17 @@
 const http = require('node:http');
 const https = require('node:https');
-const { serveBytes, json, ok } = require('./fakeFnMedia.cjs');
+const { serveBytes, json, ok, numberConnections } = require('./fakeFnMedia.cjs');
 
 async function startFakeDirectLink(t, { media, handler, tls } = {}) {
     const requests = [];
     const listener = (req, res) => {
         const url = new URL(req.url, 'http://fake');
-        requests.push({ method: req.method, rawPath: req.url, path: url.pathname, search: url.search, headers: req.headers, at: Date.now() });
+        requests.push({ method: req.method, rawPath: req.url, path: url.pathname, search: url.search, headers: req.headers, at: Date.now(), connection: connectionId(req.socket) });
         if (handler) return handler(req, res);
         return serveBytes(req, res, media);
     };
     const server = tls ? https.createServer(tls, listener) : http.createServer(listener);
+    const connectionId = numberConnections(server);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise((resolve) => {
         server.closeAllConnections();
