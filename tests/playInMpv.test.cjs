@@ -31,7 +31,7 @@ test('MPV starting to play episode 2 and then moving on to episode 3 logs one st
     await playbackState.stopPlaybackAndWait();
 
     assert.equal(timingLines().length, 1);
-    assert.match(timingLines()[0], /^开播耗时（播放项 ep-2）：MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
+    assert.match(timingLines()[0], /^开播耗时（播放项 ep-2）：播放信息 \d+ms，播放列表 \d+ms，播放会话 \d+ms，MPV 就绪 \d+ms，开始加载 \d+ms，首帧 \d+ms，开始出声 \d+ms$/);
 });
 
 test('closing MPV before episode 2 starts playing writes nothing but a requested restart', async (t) => {

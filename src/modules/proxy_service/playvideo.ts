@@ -7,6 +7,7 @@ import { cloudDirectTarget, directLinkOf } from './directLink';
 import { forward } from './forward';
 import type { PlaybackSessionStore } from './playbackSessions';
 import { CLOUD_TYPE_QUARK, FileMeta, forwardQuark } from './quark';
+import type { ProxyLog } from './log';
 import { sendJson } from './respond';
 import { SessionApiDeps, sessionApiClient } from './sessionApiClient';
 
@@ -33,6 +34,16 @@ function stringToUuid(value: string): string {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function logStartupTiming(res: http.ServerResponse, itemGuid: string, sinceCreatedMs: number, log: ProxyLog): void {
+    const arrivedAt = Date.now();
+    const writeHead = res.writeHead;
+    res.writeHead = function (this: http.ServerResponse, ...args: unknown[]) {
+        res.writeHead = writeHead;
+        log.info(`开播耗时（Proxy，播放项 ${itemGuid}）：会话建立后 ${sinceCreatedMs}ms 到达、到达后 ${Date.now() - arrivedAt}ms 开始回数据`);
+        return (writeHead as (...a: unknown[]) => http.ServerResponse).apply(this, args);
+    } as typeof res.writeHead;
+}
+
 export async function handlePlayVideo(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -54,6 +65,8 @@ export async function handlePlayVideo(
         sendJson(res, 401, { error: 'Invalid playback session' });
         return;
     }
+    const sinceCreatedMs = deps.sessions.msSinceCreatedOnFirstRequest(sessionId);
+    if (sinceCreatedMs !== undefined) logStartupTiming(res, itemGuid, sinceCreatedMs, deps.log);
 
     const api = sessionApiClient(session, deps);
     const list = await api.getStreamListCached(itemGuid);

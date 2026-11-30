@@ -66,13 +66,14 @@ class FakePlayer {
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails) } = {}) {
+function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined } = {}) {
     const world = { fnMedia, players: [], proxyItems: [] };
     const play = createPlay({
         connect: connect ?? (async () => ({
             fnapi: fnMedia.api,
             openPlaybackSession: async (itemGuids) => {
                 world.proxyItems.push(itemGuids);
+                onPlaybackSession();
                 return (itemGuid, sourceIndex) => `http://127.0.0.1:1234/${itemGuid}${sourceIndex ? `?sourceIndex=${sourceIndex}` : ''}`;
             },
         })),

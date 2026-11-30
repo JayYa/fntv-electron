@@ -1,7 +1,18 @@
 import { StartupPhase } from '../players/types';
 import * as log from '../logger';
 
-const PHASE_NAMES: Record<StartupPhase, string> = {
+export enum PlayPhase {
+    PLAY_INFO = 'play_info',
+    PLAY_LIST = 'play_list',
+    PLAYBACK_SESSION = 'playback_session',
+}
+
+type Phase = PlayPhase | StartupPhase;
+
+const PHASE_NAMES: Record<Phase, string> = {
+    [PlayPhase.PLAY_INFO]: '播放信息',
+    [PlayPhase.PLAY_LIST]: '播放列表',
+    [PlayPhase.PLAYBACK_SESSION]: '播放会话',
     [StartupPhase.MPV_READY]: 'MPV 就绪',
     [StartupPhase.ITEM_LOADING]: '开始加载',
     [StartupPhase.FIRST_FRAME]: '首帧',
@@ -10,14 +21,14 @@ const PHASE_NAMES: Record<StartupPhase, string> = {
 
 export interface StartupTiming {
     startsWith(itemGuid: string): void;
-    reached(phase: StartupPhase): void;
+    reached(phase: Phase): void;
     ended(): void;
 }
 
 export function startupTiming(requestedItemGuid: string): StartupTiming {
     let itemGuid = requestedItemGuid;
     const requestedAt = Date.now();
-    const reached: string[] = [];
+    const reached = new Map<Phase, number>();
     let written = false;
 
     const write = (playing: boolean) => {
@@ -26,7 +37,9 @@ export function startupTiming(requestedItemGuid: string): StartupTiming {
         }
         written = true;
         const label = playing ? `播放项 ${itemGuid}` : `播放项 ${itemGuid}，没开始播放`;
-        const phases = reached.length > 0 ? reached.join('，') : '没有到达任何阶段';
+        const phases = reached.size > 0
+            ? [...reached].map(([phase, ms]) => `${PHASE_NAMES[phase]} ${ms}ms`).join('，')
+            : '没有到达任何阶段';
         log.info(`开播耗时（${label}）：${phases}`);
     };
 
@@ -35,10 +48,10 @@ export function startupTiming(requestedItemGuid: string): StartupTiming {
             itemGuid = startItemGuid;
         },
         reached(phase) {
-            if (written) {
+            if (written || reached.has(phase)) {
                 return;
             }
-            reached.push(`${PHASE_NAMES[phase]} ${Date.now() - requestedAt}ms`);
+            reached.set(phase, Date.now() - requestedAt);
             if (phase === StartupPhase.PLAYING) {
                 write(true);
             }
