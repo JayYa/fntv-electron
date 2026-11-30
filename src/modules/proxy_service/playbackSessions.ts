@@ -85,7 +85,7 @@ export class PlaybackSessionStore {
         return entry.session;
     }
 
-    msSinceCreatedOnFirstRequest(id: string): number | undefined {
+    takeFirstRequestDelay(id: string): number | undefined {
         const entry = this.sessions.get(id);
         if (!entry || entry.requested) return undefined;
         entry.requested = true;

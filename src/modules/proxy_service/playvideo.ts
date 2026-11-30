@@ -37,11 +37,12 @@ function stringToUuid(value: string): string {
 function logStartupTiming(res: http.ServerResponse, itemGuid: string, sinceCreatedMs: number, log: ProxyLog): void {
     const arrivedAt = Date.now();
     const writeHead = res.writeHead;
-    res.writeHead = function (this: http.ServerResponse, ...args: unknown[]) {
+    res.writeHead = (...args: unknown[]) => {
         res.writeHead = writeHead;
-        log.info(`开播耗时（Proxy，播放项 ${itemGuid}）：会话建立后 ${sinceCreatedMs}ms 到达、到达后 ${Date.now() - arrivedAt}ms 开始回数据`);
-        return (writeHead as (...a: unknown[]) => http.ServerResponse).apply(this, args);
-    } as typeof res.writeHead;
+        Reflect.apply(writeHead, res, args);
+        log.info(`开播耗时（Proxy，播放项 ${itemGuid}）：会话建立后 ${sinceCreatedMs}ms 到达、到达后 ${Date.now() - arrivedAt}ms 开始回数据（状态 ${res.statusCode}）`);
+        return res;
+    };
 }
 
 export async function handlePlayVideo(
@@ -65,7 +66,7 @@ export async function handlePlayVideo(
         sendJson(res, 401, { error: 'Invalid playback session' });
         return;
     }
-    const sinceCreatedMs = deps.sessions.msSinceCreatedOnFirstRequest(sessionId);
+    const sinceCreatedMs = deps.sessions.takeFirstRequestDelay(sessionId);
     if (sinceCreatedMs !== undefined) logStartupTiming(res, itemGuid, sinceCreatedMs, deps.log);
 
     const api = sessionApiClient(session, deps);

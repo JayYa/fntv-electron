@@ -1,18 +1,18 @@
 import { StartupPhase } from '../players/types';
 import * as log from '../logger';
 
-export enum PlayPhase {
+export enum PreparePhase {
     PLAY_INFO = 'play_info',
     PLAY_LIST = 'play_list',
     PLAYBACK_SESSION = 'playback_session',
 }
 
-type Phase = PlayPhase | StartupPhase;
+type Phase = PreparePhase | StartupPhase;
 
 const PHASE_NAMES: Record<Phase, string> = {
-    [PlayPhase.PLAY_INFO]: '播放信息',
-    [PlayPhase.PLAY_LIST]: '播放列表',
-    [PlayPhase.PLAYBACK_SESSION]: '播放会话',
+    [PreparePhase.PLAY_INFO]: '播放信息',
+    [PreparePhase.PLAY_LIST]: '播放列表',
+    [PreparePhase.PLAYBACK_SESSION]: '播放会话',
     [StartupPhase.MPV_READY]: 'MPV 就绪',
     [StartupPhase.ITEM_LOADING]: '开始加载',
     [StartupPhase.FIRST_FRAME]: '首帧',

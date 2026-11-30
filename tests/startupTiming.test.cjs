@@ -3,11 +3,10 @@ const assert = require('node:assert/strict');
 const playbackState = require('../dest/modules/playback/playbackState.js');
 const { EventType, StartupPhase } = require('../dest/modules/players/types.js');
 const { listItem, fakeFnMedia, setup, startupTimingLines } = require('./helpers/playWorld.cjs');
-
-const { startupTiming, PlayPhase } = require('../dest/modules/playback/startupTiming.js');
+const { startupTiming, PreparePhase } = require('../dest/modules/playback/startupTiming.js');
 
 const { MPV_READY, ITEM_LOADING, FIRST_FRAME, PLAYING } = StartupPhase;
-const { PLAY_INFO, PLAY_LIST, PLAYBACK_SESSION } = PlayPhase;
+const { PLAY_INFO, PLAY_LIST, PLAYBACK_SESSION } = PreparePhase;
 
 const status = (itemGuid, ts, duration = 1500) => ({ itemGuid, ts, duration, percentage: Math.floor((ts / duration) * 100) });
 
@@ -17,19 +16,21 @@ function timedStartupLines(t) {
     return timingLines;
 }
 
-function reachPhases(t, player, phases) {
+function reachPhases(t, reach, phases) {
     for (const [ms, phase] of phases) {
         t.mock.timers.setTime(ms);
-        player.emit(EventType.STARTUP, { phase });
+        reach(phase);
     }
 }
+
+const emittedBy = (player) => (phase) => player.emit(EventType.STARTUP, { phase });
 
 test('a play that starts playing logs one startup timing line, with each phase since the play request and the play item that started, and no address or session', async (t) => {
     const timingLines = timedStartupLines(t);
     const world = setup(t);
     await world.play({ id: 'requested-id' });
 
-    reachPhases(t, world.players[0], [[120, MPV_READY], [300, ITEM_LOADING], [900, FIRST_FRAME], [2000, PLAYING]]);
+    reachPhases(t, emittedBy(world.players[0]), [[120, MPV_READY], [300, ITEM_LOADING], [900, FIRST_FRAME], [2000, PLAYING]]);
     await world.players[0].emit(EventType.ITEM_END, status('ep-2', 1490));
     await playbackState.stopPlaybackAndWait();
 
@@ -52,7 +53,7 @@ test('a play that ends before it starts playing logs one startup timing line wit
             const world = setup(t, options);
             await world.play({ id: 'ep-2' });
 
-            reachPhases(t, world.players[0], phases);
+            reachPhases(t, emittedBy(world.players[0]), phases);
             await end(world.players[0]);
             await playbackState.stopPlaybackAndWait();
 
@@ -67,7 +68,7 @@ function failingPlayInfo() {
     return fnMedia;
 }
 
-test('a play that fails before MPV is launched logs one startup timing line with only the play phases it reached', async (t) => {
+test('a play that fails before MPV is launched logs one startup timing line with only the phases before MPV it reached', async (t) => {
     const cases = [
         ['play info is unavailable', { fnMedia: failingPlayInfo() }, '开播耗时（播放项 requested-id，没开始播放）：没有到达任何阶段'],
         ['the play list is empty', { fnMedia: fakeFnMedia({ episodes: [] }) }, '开播耗时（播放项 ep-2，没开始播放）：播放信息 0ms'],
@@ -105,7 +106,7 @@ test('a play logs when it got the play info, the play list and the playback sess
     const world = setup(t, { fnMedia, onPlaybackSession: () => t.mock.timers.setTime(130) });
     await world.play({ id: 'ep-2' });
 
-    reachPhases(t, world.players[0], [[300, MPV_READY], [500, ITEM_LOADING], [900, FIRST_FRAME], [1200, PLAYING]]);
+    reachPhases(t, emittedBy(world.players[0]), [[300, MPV_READY], [500, ITEM_LOADING], [900, FIRST_FRAME], [1200, PLAYING]]);
     await playbackState.stopPlaybackAndWait();
 
     assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：播放信息 40ms，播放列表 90ms，播放会话 130ms，MPV 就绪 300ms，开始加载 500ms，首帧 900ms，开始出声 1200ms']);
@@ -121,29 +122,22 @@ test('a play from the start shows clearing the play record between the play list
     assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2，没开始播放）：播放信息 40ms，播放列表 90ms，播放会话 260ms']);
 });
 
-function reachTimingPhases(t, timing, phases) {
-    for (const [ms, phase] of phases) {
-        t.mock.timers.setTime(ms);
-        timing.reached(phase);
-    }
-}
-
-test('the play phases are logged in the order they are reached, each at most once, on the same line as the MPV phases', (t) => {
+test('the phases before MPV are logged in the order they are reached, each at most once, on the same line as the MPV phases', (t) => {
     const timingLines = timedStartupLines(t);
     const timing = startupTiming('ep-2');
 
-    reachTimingPhases(t, timing, [[40, PLAY_INFO], [90, PLAY_LIST], [95, PLAY_LIST], [130, PLAYBACK_SESSION], [140, PLAY_INFO],
+    reachPhases(t, timing.reached, [[40, PLAY_INFO], [90, PLAY_LIST], [95, PLAY_LIST], [130, PLAYBACK_SESSION], [140, PLAY_INFO],
         [300, MPV_READY], [310, MPV_READY], [500, ITEM_LOADING], [900, FIRST_FRAME], [1200, PLAYING]]);
     timing.ended();
 
     assert.deepEqual(timingLines(), ['开播耗时（播放项 ep-2）：播放信息 40ms，播放列表 90ms，播放会话 130ms，MPV 就绪 300ms，开始加载 500ms，首帧 900ms，开始出声 1200ms']);
 });
 
-test('a play that ends before it starts playing logs only the play phases it reached, once', (t) => {
+test('a play that ends before it starts playing logs only the phases before MPV it reached, once', (t) => {
     const timingLines = timedStartupLines(t);
     const timing = startupTiming('ep-2');
 
-    reachTimingPhases(t, timing, [[40, PLAY_INFO]]);
+    reachPhases(t, timing.reached, [[40, PLAY_INFO]]);
     timing.ended();
     timing.ended();
 

@@ -109,8 +109,20 @@ test('only the first playvideo request of a playback session logs its startup ti
     const lines = logs.filter((line) => line.includes('开播耗时'));
     assert.equal(lines.length, 2);
     for (const line of lines) {
-        assert.match(line, /^info 开播耗时（Proxy，播放项 item-1）：会话建立后 \d+ms 到达、到达后 \d+ms 开始回数据$/);
+        assert.match(line, /^info 开播耗时（Proxy，播放项 item-1）：会话建立后 \d+ms 到达、到达后 \d+ms 开始回数据（状态 200）$/);
         assert.doesNotMatch(line, /127\.0\.0\.1|media-1/);
         assert.equal(line.includes(first) || line.includes(second), false);
     }
+});
+
+test('the startup timing of a first playvideo request that fails shows its error status', async (t) => {
+    const nas = await startFakeFnMedia(t, { media: { 'media-1': MEDIA }, streams: {} });
+    const { service, logs } = await startProxy(t);
+    const session = service.createPlaybackSession(sessionInput(nas));
+
+    assert.equal((await get(service, `/api/v1/playvideo/item-1?session=${session}`)).status, 500);
+
+    const lines = logs.filter((line) => line.includes('开播耗时'));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^info 开播耗时（Proxy，播放项 item-1）：会话建立后 \d+ms 到达、到达后 \d+ms 开始回数据（状态 500）$/);
 });
