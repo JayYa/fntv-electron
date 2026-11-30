@@ -69,6 +69,6 @@ export type Config = {
 }
 
 export interface Player {
-    playList(list: Promise<PlayList>): Promise<boolean>;
+    playList(list: Promise<PlayList | null>): Promise<boolean>;
     stop(): void;
 }

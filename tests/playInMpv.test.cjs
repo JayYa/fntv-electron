@@ -20,27 +20,36 @@ async function playInMpv(t, request) {
 
 test('MPV is started and ready while the play info is still pending, and opens episode 2 once it arrives', async (t) => {
     const timingLines = startupTimingLines(t);
-    const fnMedia = fakeFnMedia();
-    let releasePlayInfo;
-    const playInfoHeld = new Promise((resolve) => { releasePlayInfo = resolve; });
-    const getPlayInfo = fnMedia.api.getPlayInfo;
-    fnMedia.api.getPlayInfo = (guid) => playInfoHeld.then(() => getPlayInfo(guid));
     const processes = fakeMpvProcesses();
-    const world = setup(t, { fnMedia, newPlayer: withMpvPlayer(processes) });
+    const world = setup(t, { holdsPlayInfo: true, newPlayer: withMpvPlayer(processes) });
     const playing = world.play({ id: 'ep-2' });
-    await delay(10);
+    await world.heldPlayInfo.requested;
 
     const mpv = processes.last();
     assert.equal(mpv.started, true);
     assert.deepEqual(mpv.opened, []);
 
-    releasePlayInfo();
+    world.heldPlayInfo.release();
     await playing;
     await delay(10);
     assert.deepEqual(mpv.opened, ['http://127.0.0.1:1234/ep-2']);
     await playbackState.stopPlaybackAndWait();
 
     assert.match(timingLines()[0], /^开播耗时（播放项 ep-2，没开始播放）：MPV 就绪 \d+ms，播放信息 \d+ms，播放列表 \d+ms，播放会话 \d+ms/);
+});
+
+test('play info the NAS fails to give is logged once, as a failure to load the play list, and MPV is stopped', async (t) => {
+    const lines = [];
+    t.mock.method(require('../dest/modules/logger/index.js'), 'error', (...args) => lines.push(args.map(String).join(' ')));
+    const fnMedia = fakeFnMedia();
+    fnMedia.api.getPlayInfo = async () => ({ ok: false, failure: { kind: 'failed', message: 'gone' } });
+    const processes = fakeMpvProcesses();
+    const world = setup(t, { fnMedia, newPlayer: withMpvPlayer(processes) });
+    await world.play({ id: 'ep-2' });
+    await processes.last().whenExited;
+
+    assert.equal(playbackState.isPlaying(), false);
+    assert.deepEqual(lines, ['加载播放列表失败: Error: 获取播放信息失败: gone']);
 });
 
 test('MPV starting to play episode 2 and then moving on to episode 3 logs one startup timing line for episode 2', async (t) => {

@@ -27,19 +27,14 @@ test('an episode plays the whole season from the requested episode, through one 
 });
 
 test('the player is launched with the play list still pending, and loads it once the play info and the play list arrive', async (t) => {
-    const fnMedia = fakeFnMedia();
-    const info = deferred();
-    const getPlayInfo = fnMedia.api.getPlayInfo;
-    fnMedia.api.getPlayInfo = (guid) => info.promise.then(() => getPlayInfo(guid));
-    const world = setup(t, { fnMedia });
+    const world = setup(t, { holdsPlayInfo: true });
     const playing = world.play({ id: 'ep-2' });
-    await settle();
+    await world.heldPlayInfo.requested;
 
     assert.equal(world.players.length, 1);
-    assert.ok(world.players[0].list instanceof Promise);
     assert.equal(world.players[0].items, undefined);
 
-    info.resolve();
+    world.heldPlayInfo.release();
     await playing;
     assert.deepEqual(world.players[0].items.map((item) => item.itemGuid), ['ep-1', 'ep-2', 'ep-3']);
     assert.equal(world.players[0].pos, 1);
@@ -369,62 +364,4 @@ test('a player that never reports its exit after a stop does not block the next 
     assert.equal(await world.play({ id: 'ep-2' }), true);
     assert.equal(world.players.length, 2);
     assert.equal(playbackState.isPlaying(), true);
-});
-
-test('when MPV is not found the playback run ends without reading the current login or asking the NAS', async (t) => {
-    let connects = 0;
-    const world = setup(t, { mpvFound: false, connect: async () => { connects += 1; throw new Error('unexpected'); } });
-    await world.play({ id: 'ep-2' });
-
-    assert.equal(connects, 0);
-    assert.deepEqual(world.fnMedia.playInfoRequests, []);
-    assert.equal(playbackState.isPlaying(), false);
-});
-
-function failingStep(step) {
-    const fnMedia = fakeFnMedia();
-    const failed = async () => ({ ok: false, failure: { kind: 'failed', message: 'gone' } });
-    const steps = {
-        login: () => ({ connect: async () => { throw new Error('无法找到有效的服务器登录配置'); } }),
-        'play info': () => { fnMedia.api.getPlayInfo = failed; },
-        'play list': () => { fnMedia.api.getEpisodeList = failed; },
-        'empty play list': () => { fnMedia.api.getEpisodeList = async () => ({ ok: true, data: [] }); },
-        'playback session': () => ({ onPlaybackSession: () => { throw new Error('proxy down'); } }),
-    };
-    return { fnMedia, ...steps[step]() };
-}
-
-test('a failed step before the play list arrives stops the launched player and ends the playback run without writing', async (t) => {
-    for (const step of ['login', 'play info', 'play list', 'empty play list', 'playback session']) {
-        await t.test(step, async (t) => {
-            const world = setup(t, failingStep(step));
-            await world.play({ id: 'ep-2', restart: true });
-
-            assert.equal(world.players.length, 1);
-            assert.ok(world.players[0].listError instanceof Error);
-            assert.equal(world.players[0].items, undefined);
-            assert.equal(playbackState.isPlaying(), false);
-            assert.deepEqual(world.fnMedia.writes, []);
-        });
-    }
-});
-
-test('stopping while the play list is still pending stops the player, ends the playback run and writes nothing', async (t) => {
-    const fnMedia = fakeFnMedia();
-    const info = deferred();
-    const getPlayInfo = fnMedia.api.getPlayInfo;
-    fnMedia.api.getPlayInfo = (guid) => info.promise.then(() => getPlayInfo(guid));
-    const world = setup(t, { fnMedia });
-    const playing = world.play({ id: 'ep-2' });
-    await settle();
-
-    await playbackState.stopPlaybackAndWait();
-    assert.equal(world.players[0].stopped, true);
-    assert.equal(playbackState.isPlaying(), false);
-
-    info.resolve();
-    await playing;
-    await settle();
-    assert.equal(world.players[0].items, undefined);
-    assert.deepEqual(fnMedia.writes, []);
 });

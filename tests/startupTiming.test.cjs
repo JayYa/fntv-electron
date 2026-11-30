@@ -114,18 +114,13 @@ test('a play logs when it got the play info, the play list and the playback sess
 
 test('MPV can be ready before the play info, the play list and the playback session arrive, and the line keeps the order they were reached in', async (t) => {
     const timingLines = timedStartupLines(t);
-    const fnMedia = fakeFnMedia();
-    let releasePlayInfo;
-    const playInfoHeld = new Promise((resolve) => { releasePlayInfo = resolve; });
-    const getPlayInfo = fnMedia.api.getPlayInfo;
-    fnMedia.api.getPlayInfo = (guid) => playInfoHeld.then(() => getPlayInfo(guid));
-    const world = setup(t, { fnMedia });
+    const world = setup(t, { holdsPlayInfo: true });
     const playing = world.play({ id: 'ep-2' });
-    await new Promise(setImmediate);
+    await world.heldPlayInfo.requested;
 
     reachPhases(t, emittedBy(world.players[0]), [[60, MPV_READY]]);
     t.mock.timers.setTime(200);
-    releasePlayInfo();
+    world.heldPlayInfo.release();
     await playing;
     reachPhases(t, emittedBy(world.players[0]), [[300, ITEM_LOADING], [700, FIRST_FRAME], [900, PLAYING]]);
     await playbackState.stopPlaybackAndWait();

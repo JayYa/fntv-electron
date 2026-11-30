@@ -1,7 +1,7 @@
 import type { ApiService } from '../fn_api/api';
 import type { ItemListRequest, PlayInfo, PlayListItem, PlayRecord } from '../fn_api/core/types';
 import type { FnApiResult } from '../fn_api/core/request';
-import { EventHandler, EventType, Player, PlayerEvent, PlayExitData, PlayItem, PlayStatusData } from '../players/types';
+import { EventHandler, EventType, Player, PlayerEvent, PlayExitData, PlayItem, PlayList, PlayStatusData } from '../players/types';
 import * as log from '../logger';
 import { isNearEnd, resumePosition } from './nearEnd';
 import type { PlaybackPrefetch } from '../proxy_service/playbackSessions';
@@ -19,6 +19,17 @@ export type PlaybackUrl = (itemGuid: string, sourceIndex?: number) => string;
 type RecordWriter = {
     fnapi: PlayApi;
     playInfo(itemGuid: string): Promise<FnApiResult<PlayInfo>>;
+};
+
+type RecordWriterSlot = {
+    writer?: RecordWriter;
+};
+
+type Launch = {
+    readonly enqueue: Enqueue;
+    readonly timing: StartupTiming;
+    readonly records: RecordWriterSlot;
+    over: boolean;
 };
 
 export type PlayerOptions = {
@@ -53,33 +64,44 @@ async function startPlayback(deps: PlayDeps, request: PlayRequest, run: Playback
 }
 
 async function launchPlayback(deps: PlayDeps, request: PlayRequest, run: PlaybackRun, timing: StartupTiming): Promise<boolean> {
-    const enqueue = createWriteQueue();
-    let writer: RecordWriter | undefined;
+    const launch: Launch = { enqueue: createWriteQueue(), timing, records: {}, over: false };
     const player = deps.launchPlayer({
-        onEvent: eventHandler(() => writer, enqueue, run, timing),
+        onEvent: eventHandler(launch, run),
         resumePosition,
-        loadSubtitles: async (itemGuid) => (writer ? writer.fnapi.downloadSubtitle(await writer.fnapi.getSubtitle(itemGuid)) : []),
+        loadSubtitles: (itemGuid) => loadSubtitles(launch.records, itemGuid),
     });
     if (!player) {
         return false;
     }
 
-    const prepared = (started: RecordWriter) => {
-        writer = started;
+    const launched = {
+        stop: () => {
+            launch.over = true;
+            player.stop();
+        },
     };
-    return run.start(player, () => player.playList(preparePlayList(deps, request, enqueue, timing, prepared)));
+    return run.start(launched, async () => {
+        const list = preparePlayList(deps, request, launch);
+        void list.catch(() => undefined);
+        try {
+            return await player.playList(list);
+        } finally {
+            launch.over = true;
+        }
+    });
 }
 
-async function preparePlayList(
-    deps: PlayDeps,
-    { id, sourceIndex, restart }: PlayRequest,
-    enqueue: Enqueue,
-    timing: StartupTiming,
-    prepared: (writer: RecordWriter) => void,
-): Promise<{ items: PlayItem[]; pos: number }> {
+async function preparePlayList(deps: PlayDeps, { id, sourceIndex, restart }: PlayRequest, launch: Launch): Promise<PlayList | null> {
+    const { timing } = launch;
     const { fnapi, openPlaybackSession } = await deps.connect();
+    if (launch.over) {
+        return null;
+    }
 
     const response = await fnapi.getPlayInfo(id);
+    if (launch.over) {
+        return null;
+    }
     if (!response.ok || !response.data) {
         throw new Error(`获取播放信息失败: ${failureMessage(response)}`);
     }
@@ -87,11 +109,15 @@ async function preparePlayList(
     log.info('获取播放信息成功:', { guid: info.guid, type: info.type, parent_guid: info.parent_guid || '' });
     timing.startsWith(info.guid);
     timing.reached(PreparePhase.PLAY_INFO);
-    prepared(recordWriter(fnapi, info));
+    launch.records.writer = recordWriter(fnapi, info);
 
     let playList = await buildPlayList(fnapi, info);
+    if (launch.over) {
+        return null;
+    }
     if (playList.length === 0) {
-        throw new Error('播放列表为空');
+        log.warn('播放列表为空');
+        return null;
     }
     timing.reached(PreparePhase.PLAY_LIST);
 
@@ -102,6 +128,9 @@ async function preparePlayList(
 
     const selectedSourceIndex = Number.isInteger(sourceIndex) && sourceIndex > 0 ? sourceIndex : 0;
     const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid), { itemGuid: info.guid, sourceIndex: selectedSourceIndex });
+    if (launch.over) {
+        return null;
+    }
     timing.reached(PreparePhase.PLAYBACK_SESSION);
     if (selectedSourceIndex > 0) {
         log.info(`使用指定的播放源索引: ${selectedSourceIndex}`);
@@ -109,7 +138,7 @@ async function preparePlayList(
     if (restart === true) {
         log.info('从头播放', { itemGuid: info.guid, previousTs: playList[currentIndex].ts });
         const { duration } = playList[currentIndex];
-        void enqueue({ itemGuid: info.guid, kind: 'other', write: () => clearPlayRecord(fnapi, info, duration) });
+        void launch.enqueue({ itemGuid: info.guid, kind: 'other', write: () => clearPlayRecord(fnapi, info, duration) });
         playList[currentIndex] = { ...playList[currentIndex], ts: 0 };
     }
 
@@ -176,6 +205,10 @@ function fromListItem(item: PlayListItem): PlayItem {
         duration: item.duration,
         playLink: '',
     };
+}
+
+async function loadSubtitles({ writer }: RecordWriterSlot, itemGuid: string): Promise<string[]> {
+    return writer ? writer.fnapi.downloadSubtitle(await writer.fnapi.getSubtitle(itemGuid)) : [];
 }
 
 function recordWriter(fnapi: PlayApi, started: PlayInfo): RecordWriter {
@@ -245,12 +278,12 @@ async function finishPlayItem(writer: RecordWriter | undefined, status: PlayStat
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(writer: () => RecordWriter | undefined, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
+function eventHandler({ enqueue, timing, records }: Launch, run: PlaybackRun) {
     return async (...[type, data]: PlayerEvent) => {
         switch (type) {
             case EventType.PROGRESS: {
                 const progress = { ...data };
-                const progressWriter = writer();
+                const progressWriter = records.writer;
                 if (progress.itemGuid.length === 0 || !progressWriter) {
                     log.info('process itemguid is empty');
                     return;
@@ -262,12 +295,11 @@ function eventHandler(writer: () => RecordWriter | undefined, enqueue: Enqueue, 
             case EventType.ITEM_END: {
                 const endedItem = { ...data };
                 log.info('播放项结束:', endedItem);
-                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(writer(), endedItem) });
+                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(records.writer, endedItem) });
                 break;
             }
 
             case EventType.ERROR:
-                log.error('MPV error:', data.message);
                 break;
 
             case EventType.STARTUP:
@@ -276,7 +308,7 @@ function eventHandler(writer: () => RecordWriter | undefined, enqueue: Enqueue, 
 
             case EventType.EXIT:
                 timing.ended();
-                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(writer(), data) }));
+                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(records.writer, data) }));
                 break;
 
             default:

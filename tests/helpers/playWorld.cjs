@@ -1,6 +1,7 @@
 const { createPlay } = require('../../dest/modules/playback/play.js');
 const playbackState = require('../../dest/modules/playback/playbackState.js');
 const { EventType } = require('../../dest/modules/players/types.js');
+const { deferred } = require('./fakeQuitApp.cjs');
 
 function playInfo(overrides = {}) {
     return {
@@ -67,10 +68,10 @@ class FakePlayer {
     }
     async playList(list) {
         this.list = list;
-        const stopped = new Promise((resolve) => { this.stopBeforeList = () => resolve(null); });
+        const ended = new Promise((resolve) => { this.endBeforeList = () => resolve(null); });
         let arrived;
         try {
-            arrived = await Promise.race([list, stopped]);
+            arrived = await Promise.race([list, ended]);
         } catch (error) {
             this.listError = error;
             return false;
@@ -83,16 +84,34 @@ class FakePlayer {
     stop() {
         if (!this.loaded) {
             this.stopped = true;
-            this.stopBeforeList?.();
+            this.endBeforeList?.();
             return;
         }
         this.options.onEvent(EventType.EXIT, { code: 0, status: this.exitStatus });
     }
+    exitBeforeList() {
+        this.endBeforeList();
+    }
     emit(type, data) { return this.options.onEvent(type, data); }
 }
 
-function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined } = {}) {
+function holdPlayInfo(fnMedia) {
+    const requested = deferred();
+    const released = deferred();
+    const getPlayInfo = fnMedia.api.getPlayInfo;
+    fnMedia.api.getPlayInfo = async (guid) => {
+        requested.resolve();
+        await released.promise;
+        return getPlayInfo(guid);
+    };
+    return { requested: requested.promise, release: released.resolve };
+}
+
+function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined, holdsPlayInfo = false } = {}) {
     const world = { fnMedia, players: [], proxyItems: [], prefetches: [] };
+    if (holdsPlayInfo) {
+        world.heldPlayInfo = holdPlayInfo(fnMedia);
+    }
     const play = createPlay({
         connect: connect ?? (async () => ({
             fnapi: fnMedia.api,

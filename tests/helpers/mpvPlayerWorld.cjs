@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { fakeMpvProcesses } = require('./fakeMpvProcess.cjs');
 const ply = require('../../dest/modules/players/index.js');
+const { deferred } = require('./fakeQuitApp.cjs');
 
 const playItem = {
     itemGuid: 'item-1',
@@ -28,15 +29,23 @@ function newPlayer(t, { mpvOptions, ...overrides } = {}) {
     const processes = fakeMpvProcesses(mpvOptions);
     const events = [];
     const startup = [];
+    const ready = deferred();
     const player = new ply.MpvPlayer({
         createMpvProcess: processes.createMpvProcess,
-        onEvent: (type, data) => (type === ply.EventType.STARTUP ? startup.push(data.phase) : events.push({ type, data })),
+        onEvent: (type, data) => {
+            if (type !== ply.EventType.STARTUP) {
+                events.push({ type, data });
+                return;
+            }
+            startup.push(data.phase);
+            if (data.phase === ply.StartupPhase.MPV_READY) ready.resolve();
+        },
         resumePosition: () => 0,
         loadSubtitles: async () => [],
         ...overrides,
     });
     t.after(() => player.stop());
-    return { player, events, startup, processes };
+    return { player, events, startup, processes, mpvReady: ready.promise };
 }
 
 async function startPlaying(t, items, overrides) {
