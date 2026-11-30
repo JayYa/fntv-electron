@@ -44,6 +44,7 @@ async function fileMeta(target: ForwardTarget, headers: Record<string, string>, 
     if (response.statusCode !== 206 || parts.length !== 2 || !/^[+-]?\d+$/.test(parts[1])) {
         throw new Error(`unexpected meta response: ${response.statusCode}`);
     }
+    await once(response, 'end');
     return { size: Number(parts[1]), contentType: response.headers['content-type'] || 'application/octet-stream' };
 }
 

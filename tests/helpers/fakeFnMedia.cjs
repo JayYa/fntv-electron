@@ -1,5 +1,6 @@
 const http = require('node:http');
 const https = require('node:https');
+const { numberConnections } = require('./connections.cjs');
 
 function json(res, body) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -47,7 +48,7 @@ async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, ha
     const listener = async (req, res) => {
         const url = new URL(req.url, 'http://fake');
         const body = await readBody(req);
-        const record = { method: req.method, path: url.pathname, search: url.search, headers: req.headers, body };
+        const record = { method: req.method, path: url.pathname, search: url.search, headers: req.headers, body, connection: connectionId(req.socket) };
         requests.push(record);
 
         const listMatch = /^\/v\/api\/v1\/stream\/list\/(.+)$/.exec(url.pathname);
@@ -83,6 +84,7 @@ async function startFakeFnMedia(t, { media = {}, streams = {}, playInfo = {}, ha
         res.end();
     };
     const server = tls ? https.createServer(tls, listener) : http.createServer(listener);
+    const connectionId = numberConnections(server);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise((resolve) => {
         server.closeAllConnections();

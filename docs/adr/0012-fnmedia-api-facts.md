@@ -29,5 +29,5 @@ status: accepted
 - 调用方所在进程通过 `RequestContext` 提供依赖：主进程查进程内的访问授权和证书信任，Proxy 用播放会话里的值；`ca` 不传时用 Node 自带的 CA，Proxy 传入加上系统证书库的列表。
 - `ApiClient` 带缓存的调用只缓存成功结果，与 Go 版一致：`ok` 为 `false`（NAS 返回非 0 的 `code`、网络错误等）都不缓存。
 - 缓存（`core/ttlCache.ts`）替代 node-cache，只保留 `ApiService` 用到的 `get`、`set`、`del`。和 node-cache 一样：不传 ttl 时用默认值（默认 0），ttl 为 0 表示不过期，到过期时刻那一毫秒仍能读到。和 node-cache 不同：不拷贝值，`get` 返回 `set` 时的同一个引用，`ApiService` 靠这一点在同一个缓存里共享进行中的请求（`promise_<key>`，30 秒，失败时删掉，不缓存失败）；没有定时清理，`get` 时删掉读到的过期条目，`set` 时清掉全部过期条目。
-- HTTPS 的 keepAlive 连接池按 TLS 设置（是否校验证书、超时）复用，不每次请求新建：常驻的 Proxy 里新建不销毁会让空闲连接越积越多。带 CA 列表的连接池按列表的引用区分（Proxy 一直用同一个列表），列表不再被引用时连接池随之回收。
+- HTTPS 的 keepAlive 连接池按 TLS 设置（是否校验证书、超时）复用，不每次请求新建：常驻的 Proxy 里新建不销毁会让空闲连接越积越多。带 CA 列表的连接池按列表的引用区分（Proxy 一直用同一个列表），列表不再被引用时连接池随之回收。Proxy 向上游取流（`proxy_service/upstream.ts`）另有一个连接池，不合并：这里以超时为键、每主机最多 10 个连接，适合 API 调用；取流那边不以超时为键（超时由调用方在请求上设）、不限每主机连接数，HTTP 上游也复用（ADR-0004）。
 - 证书错误按 Node/OpenSSL 的错误码识别（`core/certificateError.ts`），只在这个地址未被信任时作为失败种类 `certificate` 返回给上层弹窗；读取信任列表和弹窗依赖 Electron，在 `cert_trust`（见 ADR-0008）。

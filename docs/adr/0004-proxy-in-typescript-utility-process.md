@@ -4,7 +4,7 @@ status: accepted
 
 # Proxy 改用 TypeScript，运行在 utilityProcess
 
-Proxy 原来是单独打包的 Go 可执行文件，构建要装 Go 工具链、为 6 个目标交叉编译，飞牛影视服务的 API 客户端在 Go 和 TS 各写一份，播放会话字段、访问授权 Cookie 拼接这些约定也要两边同步。取流瓶颈在网络而不在 CPU，换成 Node 不影响播放。所以 Proxy 改用 TypeScript，由客户端用 `utilityProcess.fork()` 启动，和主进程共用 `fn_api` 里不依赖 Electron 的那一层。
+Proxy 原来是单独打包的 Go 可执行文件，构建要装 Go 工具链、为 6 个目标交叉编译，飞牛影视服务的 API 客户端在 Go 和 TS 各写一份，播放会话字段、访问授权 Cookie 拼接这些约定也要两边同步。取流瓶颈在网络而不在 CPU，换成 Node 不影响播放。所以 Proxy 改用 TypeScript，由客户端用 `utilityProcess.fork()` 启动，和主进程共用 `fn_api` 里不依赖 Electron 的那一层。HTTPS 直链下每次新建 TLS 上下文和握手的 CPU 开销同样要算，见下文 `upstream.ts` 一条。
 
 客户端和 Proxy 之间的控制（创建播放会话、确认就绪）走 `parentPort` IPC，HTTP 只保留 MPV 取流用的 `/api/v1/playvideo` 和 `/api/v1/skipinfo`。Proxy 随客户端退出，不会再变成孤儿进程，所以 Proxy 密钥、`proxy-secret` 文件、`/health` 和孤儿复用都删掉。这一条取代 ADR-0001 的“Proxy 密钥持久化”。
 
@@ -54,7 +54,7 @@ Proxy 原来是单独打包的 Go 可执行文件，构建要装 Go 工具链、
 - 播放会话（`playbackSessions.ts`）：入参不合法时的错误信息同 Go 版；每次取用成功后有效期顺延 24 小时。
 - 开播预取（Go 版没有）：主进程开播放会话时带上 `prefetch: { itemGuid, sourceIndex }`，即这次开播的播放项和选中的播放源。会话建好后，Proxy 不等结果地用这个会话调用带缓存的 stream/list，再按 playvideo 的 `sourceIndex` 规则（同一处实现，`playvideo.ts` 的 `lookupStream`）选出播放源，调用带缓存的 stream。MPV 的首个 playvideo 请求命中缓存，或者接上还在进行中的预取（ADR-0012）。`prefetch` 的播放项不在这次播放列表里时不预取，会话的授权范围不变；不带 `prefetch` 时不预取。预取失败只写一条不含主机的 warn 日志，不影响会话创建的返回；失败结果不进缓存，playvideo 到达时按原路径重新请求。
 - JSON 响应的响应头同 gin 的 `c.JSON`（`respond.ts`）。
-- 上游请求（`upstream.ts`）每个单独建连接（`agent: false`），同 Go 版。`openUpstream` 返回还没 `end()` 的请求，调用方设好超时和事件后再 `end()`。
+- 上游请求（`upstream.ts`）复用 keep-alive 连接，改了（原先每个请求单独建连接，`agent: false`）：照搬 Go 版的写法本就不一致，Go 的 Transport 默认复用连接；而每个请求新建连接时，HTTPS 每次都要构造 TLS 上下文、完整握手（约 212 个 CA 构造一次 TLS 上下文，本机实测约 19 ms CPU），夸克 10 MiB 一片，20 GB 的影片约 2000 次。HTTPS 按“是否校验证书 + CA 列表（按引用）”各用一个 Agent，HTTP 共用一个；不限每主机连接数（MPV 会并发发 Range 请求），空闲连接约 5 秒后关闭：Agent 的 `timeout` 只关闭池里的空闲连接，进行中的请求仍按调用方的超时。只有读完的响应才让连接回到池中，MPV 中途离开时中止的请求销毁所在连接；复用的连接被上游重置时不重试，交给 MPV 重连。不与 `fn_api` 请求层的连接池合并（ADR-0012）。夸克的文件大小探测读完那 1 字节再返回，好让后面的分片请求接着用这条连接。`openUpstream` 返回还没 `end()` 的请求，调用方设好超时和事件后再 `end()`。
 - Node 的 HTTP 服务器自己会给 MPV 写 `Keep-Alive`，夸克去掉逐跳头只保证这个头不是网盘给的值。
 - 校验证书用 Node 自带的 CA 加上操作系统证书库，改了（U-17，`caCertificates.ts`）：Go 版用系统证书库，装在系统里的私有 CA 签发的 NAS 证书在 Go 版能过，这里也要能过。Node 只在进程启动后读一次系统证书库，所以 `tests/proxyServiceTls.test.cjs` 在新进程里运行 `tests/helpers/proxyTlsProbe.cjs`，证书经环境变量传入。只有 Linux 能用 `SSL_CERT_FILE` 在测试里装入私有 CA；Windows 和 macOS 要改系统设置，不测。
 - 两个路由的 query 都只读 `session`（playvideo 还有 `sourceIndex`），query 不覆盖路径参数，body 里的 `session` 也当作多余字段，改了（U-13，不照搬 gin）。
