@@ -6,11 +6,11 @@ import { RateLimiter } from './cloud115';
 import { PROXY_HOST } from './control';
 import { ProxyLog, silentLog } from './log';
 import { PlaybackSessionInput, PlaybackSessionStore } from './playbackSessions';
-import { handlePlayVideo, PlayVideoDeps } from './playvideo';
+import { createPlaybackSession, handlePlayVideo, PlayVideoDeps } from './playvideo';
 import { sendJson } from './respond';
 import { handleGetSkipInfo, handleSetSkipInfo } from './skipinfo';
 
-export type { PlaybackSessionInput } from './playbackSessions';
+export type { PlaybackPrefetch, PlaybackSessionInput } from './playbackSessions';
 export type { ProxyLog } from './log';
 
 export interface ProxyServiceOptions {
@@ -128,7 +128,7 @@ export function startProxyService(options: ProxyServiceOptions): Promise<ProxySe
             server.off('error', reject);
             resolve({
                 port: (server.address() as AddressInfo).port,
-                createPlaybackSession: (input) => sessions.create(input),
+                createPlaybackSession: (input) => createPlaybackSession(input, deps),
                 close: () => new Promise((done) => {
                     server.closeAllConnections();
                     server.close(() => done());

@@ -1,11 +1,13 @@
 import * as crypto from 'node:crypto';
 import type * as http from 'node:http';
 import { composeCookieHeader } from '../fn_api/core/cookie';
+import type { FnApiClient } from '../fn_api/core/apiClient';
 import type { TtlCache } from '../fn_api/core/ttlCache';
+import type { StreamResponse } from '../fn_api/core/types';
 import { CLOUD_TYPE_115, forward115, RateLimiter } from './cloud115';
 import { cloudDirectTarget, directLinkOf } from './directLink';
 import { forward } from './forward';
-import type { PlaybackSessionStore } from './playbackSessions';
+import type { PlaybackSession, PlaybackSessionInput, PlaybackSessionStore, PrefetchTarget } from './playbackSessions';
 import { CLOUD_TYPE_QUARK, FileMeta, forwardQuark } from './quark';
 import type { ProxyLog } from './log';
 import { sendJson } from './respond';
@@ -32,6 +34,47 @@ function stringToUuid(value: string): string {
     if (!value) return '00000000-0000-0000-0000-000000000000';
     const hex = crypto.createHash('sha1').update(value, 'utf8').digest('hex').slice(0, 32);
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const PLAY_INFO_FAILED = { responseError: 'Failed to get play info', logMessage: '获取播放信息失败或为空' };
+const STREAM_FAILED = { responseError: 'Failed to get stream', logMessage: '获取视频流失败' };
+
+type StreamLookup =
+    | { ok: true; mediaGuid: string; stream: StreamResponse | undefined }
+    | { ok: false; responseError: string; logMessage: string };
+
+async function lookupStream(api: FnApiClient, session: PlaybackSession, itemGuid: string, sourceIndex: number): Promise<StreamLookup> {
+    const list = await api.getStreamListCached(itemGuid);
+    const videoStreams = list.ok ? list.data?.video_streams ?? [] : [];
+    if (videoStreams.length === 0) return { ok: false, ...PLAY_INFO_FAILED };
+
+    const mediaGuid = Number.isInteger(sourceIndex) && sourceIndex > 0 && sourceIndex < videoStreams.length
+        ? videoStreams[sourceIndex].media_guid
+        : videoStreams[0].media_guid;
+
+    const stream = await api.getStreamCached(mediaGuid, stringToUuid(session.account));
+    if (!stream.ok) return { ok: false, ...STREAM_FAILED };
+    return { ok: true, mediaGuid, stream: stream.data };
+}
+
+function errorLabel(error: unknown): string {
+    if (!(error instanceof Error)) return typeof error;
+    const { code } = error as NodeJS.ErrnoException;
+    return code ?? error.name;
+}
+
+function prefetchStream({ session, itemGuid, sourceIndex }: PrefetchTarget, deps: SessionApiDeps): void {
+    lookupStream(sessionApiClient(session, deps), session, itemGuid, sourceIndex).then((lookup) => {
+        if (!lookup.ok) deps.log.warn(`预取取流信息失败: itemGuid=${itemGuid}, ${lookup.logMessage}`);
+    }, (error: unknown) => {
+        deps.log.warn(`预取取流信息失败: itemGuid=${itemGuid}, ${errorLabel(error)}`);
+    });
+}
+
+export function createPlaybackSession(input: PlaybackSessionInput, deps: PlayVideoDeps): string {
+    const { id, prefetch } = deps.sessions.create(input);
+    if (prefetch) prefetchStream(prefetch, deps);
+    return id;
 }
 
 function logStartupTiming(res: http.ServerResponse, itemGuid: string, sinceCreatedMs: number, log: ProxyLog): void {
@@ -70,26 +113,15 @@ export async function handlePlayVideo(
     if (sinceCreatedMs !== undefined) logStartupTiming(res, itemGuid, sinceCreatedMs, deps.log);
 
     const api = sessionApiClient(session, deps);
-    const list = await api.getStreamListCached(itemGuid);
-    const videoStreams = list.ok ? list.data?.video_streams ?? [] : [];
-    if (videoStreams.length === 0) {
-        deps.log.error('获取播放信息失败或为空');
-        sendJson(res, 500, { error: 'Failed to get play info' });
+    const lookup = await lookupStream(api, session, itemGuid, sourceIndex);
+    if (!lookup.ok) {
+        deps.log.error(lookup.logMessage);
+        sendJson(res, 500, { error: lookup.responseError });
         return;
     }
+    const { mediaGuid, stream } = lookup;
 
-    const mediaGuid = sourceIndex > 0 && sourceIndex < videoStreams.length
-        ? videoStreams[sourceIndex].media_guid
-        : videoStreams[0].media_guid;
-
-    const stream = await api.getStreamCached(mediaGuid, stringToUuid(session.account));
-    if (!stream.ok) {
-        deps.log.error('获取视频流失败');
-        sendJson(res, 500, { error: 'Failed to get stream' });
-        return;
-    }
-
-    const directLink = stream.data ? directLinkOf(stream.data) : undefined;
+    const directLink = stream ? directLinkOf(stream) : undefined;
     if (directLink && !session.useNasLocal) {
         deps.log.info(`启用云存储直连: type=${directLink.cloudType}`);
         if (directLink.cloudType === CLOUD_TYPE_QUARK) {

@@ -4,6 +4,11 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_PLAYLIST_ITEMS = 10000;
 const MAX_ACCESS_COOKIE_LENGTH = 16384;
 
+export interface PlaybackPrefetch {
+    itemGuid: string;
+    sourceIndex: number;
+}
+
 export interface PlaybackSessionInput {
     token: string;
     account: string;
@@ -12,6 +17,7 @@ export interface PlaybackSessionInput {
     skipVerify: boolean;
     useNasLocal: boolean;
     itemGuids: string[];
+    prefetch?: PlaybackPrefetch;
 }
 
 export interface PlaybackSession {
@@ -21,6 +27,21 @@ export interface PlaybackSession {
     accessCookie: string;
     skipVerify: boolean;
     useNasLocal: boolean;
+}
+
+export interface PrefetchTarget extends PlaybackPrefetch {
+    session: PlaybackSession;
+}
+
+export interface CreatedPlaybackSession {
+    id: string;
+    prefetch: PrefetchTarget | undefined;
+}
+
+function validPrefetch(prefetch: PlaybackPrefetch | undefined, allowedItems: Set<string>): PlaybackPrefetch | undefined {
+    if (!prefetch || typeof prefetch.itemGuid !== 'string' || !allowedItems.has(prefetch.itemGuid)) return undefined;
+    if (!Number.isInteger(prefetch.sourceIndex) || prefetch.sourceIndex < 0) return undefined;
+    return { itemGuid: prefetch.itemGuid, sourceIndex: prefetch.sourceIndex };
 }
 
 interface Entry {
@@ -34,7 +55,7 @@ interface Entry {
 export class PlaybackSessionStore {
     private readonly sessions = new Map<string, Entry>();
 
-    create(input: PlaybackSessionInput): string {
+    create(input: PlaybackSessionInput): CreatedPlaybackSession {
         const itemGuids = Array.isArray(input.itemGuids) ? input.itemGuids : [];
         if (!input.token || !input.account || !input.domain || itemGuids.length === 0) {
             throw new Error('missing required session parameters');
@@ -57,21 +78,23 @@ export class PlaybackSessionStore {
         for (const [key, entry] of this.sessions) {
             if (now > entry.expiresAt) this.sessions.delete(key);
         }
+        const session: PlaybackSession = {
+            token: input.token,
+            account: input.account,
+            domain: input.domain,
+            accessCookie,
+            skipVerify: input.skipVerify === true,
+            useNasLocal: input.useNasLocal === true,
+        };
         this.sessions.set(id, {
-            session: {
-                token: input.token,
-                account: input.account,
-                domain: input.domain,
-                accessCookie,
-                skipVerify: input.skipVerify === true,
-                useNasLocal: input.useNasLocal === true,
-            },
+            session,
             allowedItems,
             expiresAt: now + SESSION_TTL_MS,
             createdAt: now,
             requested: false,
         });
-        return id;
+        const prefetch = validPrefetch(input.prefetch, allowedItems);
+        return { id, prefetch: prefetch && { ...prefetch, session } };
     }
 
     resolve(id: string, itemGuid: string): PlaybackSession | undefined {

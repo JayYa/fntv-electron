@@ -37,6 +37,14 @@ function post(service, requestPath, body) {
     return get(service, requestPath, { 'Content-Type': 'application/json' }, 'POST', payload);
 }
 
+async function until(condition, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!condition()) {
+        if (Date.now() > deadline) throw new Error('timed out waiting for the condition');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+}
+
 function sessionInput(nas, overrides = {}) {
     return {
         token: 'nas-token',
@@ -50,4 +58,4 @@ function sessionInput(nas, overrides = {}) {
     };
 }
 
-module.exports = { SERVICE_DIR, MEDIA, startProxy, get, post, sessionInput };
+module.exports = { SERVICE_DIR, MEDIA, startProxy, get, post, sessionInput, until };

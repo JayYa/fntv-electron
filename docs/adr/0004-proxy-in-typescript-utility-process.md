@@ -52,6 +52,7 @@ Proxy 原来是单独打包的 Go 可执行文件，构建要装 Go 工具链、
 - `/api/v1/playvideo`：`sourceIndex` 同 Go 的 `strconv.ParseInt(s, 10, 32)`，缺省或空串按 0，越界或为负时退回第 0 个。流信息请求里的 `ip` 是 `sha1(account)` 的前 16 字节按 UUID 格式写出（Go 的 `StringToUUID`），账号为空时是全 0 的 UUID。
 - `/api/v1/skipinfo`：成功返回 `{code:0,msg:"success"}`，失败 `{code:1000,msg}`。GET 不走缓存，每次取 NAS 上的最新值。POST 先解析 body 再看 query，顺序同 Go；body 按 Go 的 `encoding/json` 解到 `{guid, skipStart, skipEnd}`：键名不分大小写，`null` 当作没写，多余字段忽略，类型不对或时间点不是整数时报错。时间点不做范围检查，负数也原样写给 NAS（G-161-07）。
 - 播放会话（`playbackSessions.ts`）：入参不合法时的错误信息同 Go 版；每次取用成功后有效期顺延 24 小时。
+- 开播预取（Go 版没有）：主进程开播放会话时带上 `prefetch: { itemGuid, sourceIndex }`，即这次开播的播放项和选中的播放源。会话建好后，Proxy 不等结果地用这个会话调用带缓存的 stream/list，再按 playvideo 的 `sourceIndex` 规则（同一处实现，`playvideo.ts` 的 `lookupStream`）选出播放源，调用带缓存的 stream。MPV 的首个 playvideo 请求命中缓存，或者接上还在进行中的预取（ADR-0012）。`prefetch` 的播放项不在这次播放列表里时不预取，会话的授权范围不变；不带 `prefetch` 时不预取。预取失败只写一条不含主机的 warn 日志，不影响会话创建的返回；失败结果不进缓存，playvideo 到达时按原路径重新请求。
 - JSON 响应的响应头同 gin 的 `c.JSON`（`respond.ts`）。
 - 上游请求（`upstream.ts`）每个单独建连接（`agent: false`），同 Go 版。`openUpstream` 返回还没 `end()` 的请求，调用方设好超时和事件后再 `end()`。
 - Node 的 HTTP 服务器自己会给 MPV 写 `Keep-Alive`，夸克去掉逐跳头只保证这个头不是网盘给的值。

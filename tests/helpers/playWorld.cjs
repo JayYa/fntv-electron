@@ -67,12 +67,13 @@ class FakePlayer {
 }
 
 function setup(t, { fnMedia = fakeFnMedia(), mpvFound = true, connect, playFails = false, newPlayer = (options) => new FakePlayer(options, !playFails), onPlaybackSession = () => undefined } = {}) {
-    const world = { fnMedia, players: [], proxyItems: [] };
+    const world = { fnMedia, players: [], proxyItems: [], prefetches: [] };
     const play = createPlay({
         connect: connect ?? (async () => ({
             fnapi: fnMedia.api,
-            openPlaybackSession: async (itemGuids) => {
+            openPlaybackSession: async (itemGuids, prefetch) => {
                 world.proxyItems.push(itemGuids);
+                world.prefetches.push(prefetch);
                 onPlaybackSession();
                 return (itemGuid, sourceIndex) => `http://127.0.0.1:1234/${itemGuid}${sourceIndex ? `?sourceIndex=${sourceIndex}` : ''}`;
             },
