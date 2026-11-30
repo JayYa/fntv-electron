@@ -27,6 +27,8 @@ interface Entry {
     session: PlaybackSession;
     allowedItems: Set<string>;
     expiresAt: number;
+    createdAt: number;
+    requested: boolean;
 }
 
 export class PlaybackSessionStore {
@@ -66,6 +68,8 @@ export class PlaybackSessionStore {
             },
             allowedItems,
             expiresAt: now + SESSION_TTL_MS,
+            createdAt: now,
+            requested: false,
         });
         return id;
     }
@@ -79,5 +83,12 @@ export class PlaybackSessionStore {
         if (!entry.allowedItems.has(itemGuid)) return undefined;
         entry.expiresAt = Date.now() + SESSION_TTL_MS;
         return entry.session;
+    }
+
+    takeFirstRequestDelay(id: string): number | undefined {
+        const entry = this.sessions.get(id);
+        if (!entry || entry.requested) return undefined;
+        entry.requested = true;
+        return Date.now() - entry.createdAt;
     }
 }

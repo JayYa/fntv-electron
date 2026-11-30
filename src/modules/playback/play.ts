@@ -7,7 +7,7 @@ import { isNearEnd, resumePosition } from './nearEnd';
 import type { PlayRequest } from './playRequest';
 import type { PlaybackRun } from './playbackState';
 import { createWriteQueue, WriteKind } from './writeQueue';
-import { startupTiming, StartupTiming } from './startupTiming';
+import { PreparePhase, startupTiming, StartupTiming } from './startupTiming';
 
 export type PlayApi = Pick<ApiService,
     'getPlayInfo' | 'getPlayInfoCached' | 'getEpisodeList' | 'getItemList'
@@ -57,12 +57,14 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
     const info = response.data;
     log.info('获取播放信息成功:', { guid: info.guid, type: info.type, parent_guid: info.parent_guid || '' });
     timing.startsWith(info.guid);
+    timing.reached(PreparePhase.PLAY_INFO);
 
     let playList = await buildPlayList(fnapi, info);
     if (playList.length === 0) {
         log.warn('播放列表为空');
         return false;
     }
+    timing.reached(PreparePhase.PLAY_LIST);
 
     const currentIndex = playList.findIndex(item => item.itemGuid === info.guid);
     if (currentIndex < 0) {
@@ -76,6 +78,7 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
     }
 
     const urlFor = await openPlaybackSession(playList.map(item => item.itemGuid));
+    timing.reached(PreparePhase.PLAYBACK_SESSION);
     const selectedSourceIndex = Number.isInteger(sourceIndex) && sourceIndex > 0 ? sourceIndex : 0;
     if (selectedSourceIndex > 0) {
         log.info(`使用指定的播放源索引: ${selectedSourceIndex}`);
