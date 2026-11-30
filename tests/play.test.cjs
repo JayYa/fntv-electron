@@ -124,6 +124,33 @@ test('progress is reported as a play record for the play item it belongs to', as
     });
 });
 
+test('the requested play item reports progress and leaves with the play info fetched at start, other play items still ask for it', async (t) => {
+    const world = setup(t);
+    await world.play({ id: 'ep-2' });
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+
+    await world.players[0].emit(EventType.PROGRESS, status('ep-2', 700));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+    assert.deepEqual(world.fnMedia.lastRecord, {
+        item_guid: 'ep-2',
+        media_guid: 'media-ep-2',
+        video_guid: 'video-ep-2',
+        audio_guid: 'audio-ep-2',
+        subtitle_guid: '',
+        play_link: 'nas.example',
+        ts: 700,
+        duration: 1500,
+    });
+
+    await world.players[0].emit(EventType.ITEM_END, status('ep-2', 1490));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2']);
+    assert.deepEqual(world.fnMedia.writes.slice(-2), [['savePlayRecord', 'ep-2', 1490], ['setWatched', 'ep-2']]);
+
+    await world.players[0].emit(EventType.PROGRESS, status('ep-3', 30));
+    assert.deepEqual(world.fnMedia.playInfoRequests, ['ep-2', 'ep-3']);
+    assert.deepEqual([world.fnMedia.lastRecord.item_guid, world.fnMedia.lastRecord.media_guid], ['ep-3', 'media-ep-3']);
+});
+
 test('progress is reported as emitted even if the player then switches to the next item', async (t) => {
     const world = setup(t);
     await world.play({ id: 'ep-2' });
