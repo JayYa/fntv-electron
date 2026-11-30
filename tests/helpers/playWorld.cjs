@@ -23,13 +23,21 @@ function listItem(guid, ts = 0) {
 
 function fakeFnMedia({ info = playInfo(), episodes = [listItem('ep-1'), listItem('ep-2', 600), listItem('ep-3')], items = [] } = {}) {
     const writes = [];
+    const playInfoRequests = [];
     const fnMedia = {
         writes,
+        playInfoRequests,
         stored: {},
         saveResult: async () => ({ ok: true }),
         api: {
-            getPlayInfo: async () => ({ ok: true, data: info }),
-            getPlayInfoCached: async (guid) => ({ ok: true, data: { ...info, guid, media_guid: `media-${guid}` } }),
+            getPlayInfo: async (guid) => {
+                playInfoRequests.push(guid);
+                return { ok: true, data: info };
+            },
+            getPlayInfoCached: async (guid) => {
+                playInfoRequests.push(guid);
+                return { ok: true, data: { ...info, guid, media_guid: `media-${guid}` } };
+            },
             getEpisodeList: async () => ({ ok: true, data: episodes }),
             getItemList: async () => ({ ok: true, data: { list: items } }),
             savePlayRecord: async (record) => {

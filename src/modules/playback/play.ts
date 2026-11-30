@@ -16,6 +16,11 @@ export type PlayApi = Pick<ApiService,
 
 export type PlaybackUrl = (itemGuid: string, sourceIndex?: number) => string;
 
+type RecordWriter = {
+    fnapi: PlayApi;
+    playInfo(itemGuid: string): Promise<FnApiResult<PlayInfo>>;
+};
+
 export type PlayerOptions = {
     onEvent: EventHandler;
     resumePosition: (item: PlayItem) => number;
@@ -92,7 +97,7 @@ async function launchPlayback(deps: PlayDeps, { id, sourceIndex, restart }: Play
     }));
 
     const player = deps.launchPlayer({
-        onEvent: eventHandler(fnapi, enqueue, run, timing),
+        onEvent: eventHandler(recordWriter(fnapi, info), enqueue, run, timing),
         resumePosition,
         loadSubtitles: async (itemGuid) => fnapi.downloadSubtitle(await fnapi.getSubtitle(itemGuid)),
     });
@@ -160,6 +165,13 @@ function fromListItem(item: PlayListItem): PlayItem {
     };
 }
 
+function recordWriter(fnapi: PlayApi, started: PlayInfo): RecordWriter {
+    return {
+        fnapi,
+        playInfo: async (itemGuid) => (itemGuid === started.guid ? { ok: true, data: started } : fnapi.getPlayInfoCached(itemGuid)),
+    };
+}
+
 function buildPlayRecord(fnapi: PlayApi, info: PlayInfo, itemGuid: string, ts: number, duration: number): PlayRecord {
     return {
         item_guid: itemGuid,
@@ -173,8 +185,8 @@ function buildPlayRecord(fnapi: PlayApi, info: PlayInfo, itemGuid: string, ts: n
     };
 }
 
-async function reportPlayRecord(fnapi: PlayApi, status: PlayStatusData): Promise<boolean> {
-    const resp = await fnapi.getPlayInfoCached(status.itemGuid);
+async function reportPlayRecord({ fnapi, playInfo }: RecordWriter, status: PlayStatusData): Promise<boolean> {
+    const resp = await playInfo(status.itemGuid);
     if (!resp.ok || !resp.data) {
         log.error('获取播放信息失败:', failureMessage(resp));
         return false;
@@ -201,18 +213,18 @@ async function clearPlayRecord(fnapi: PlayApi, info: PlayInfo, duration: number)
     }
 }
 
-async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<void> {
+async function finishPlayItem(writer: RecordWriter, status: PlayStatusData): Promise<void> {
     if (status.itemGuid.length === 0) {
         return;
     }
 
-    await reportPlayRecord(fnapi, status);
+    await reportPlayRecord(writer, status);
 
     if (!isNearEnd(status.ts, status.duration)) {
         return;
     }
 
-    const watchedResp = await fnapi.setWatched(status.itemGuid);
+    const watchedResp = await writer.fnapi.setWatched(status.itemGuid);
     if (!watchedResp.ok) {
         log.error('标记已观看失败:', watchedResp.failure.message);
         return;
@@ -220,7 +232,7 @@ async function finishPlayItem(fnapi: PlayApi, status: PlayStatusData): Promise<v
     log.info('已标记为已观看:', status.itemGuid);
 }
 
-function eventHandler(fnapi: PlayApi, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
+function eventHandler(writer: RecordWriter, enqueue: Enqueue, run: PlaybackRun, timing: StartupTiming) {
     return async (...[type, data]: PlayerEvent) => {
         switch (type) {
             case EventType.PROGRESS: {
@@ -229,14 +241,14 @@ function eventHandler(fnapi: PlayApi, enqueue: Enqueue, run: PlaybackRun, timing
                     log.info('process itemguid is empty');
                     return;
                 }
-                await enqueue({ itemGuid: progress.itemGuid, kind: 'progress', write: () => reportPlayRecord(fnapi, progress) });
+                await enqueue({ itemGuid: progress.itemGuid, kind: 'progress', write: () => reportPlayRecord(writer, progress) });
                 break;
             }
 
             case EventType.ITEM_END: {
                 const endedItem = { ...data };
                 log.info('播放项结束:', endedItem);
-                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(fnapi, endedItem) });
+                await enqueue({ itemGuid: endedItem.itemGuid, kind: 'final', write: () => finishPlayItem(writer, endedItem) });
                 break;
             }
 
@@ -250,7 +262,7 @@ function eventHandler(fnapi: PlayApi, enqueue: Enqueue, run: PlaybackRun, timing
 
             case EventType.EXIT:
                 timing.ended();
-                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(fnapi, data) }));
+                await run.ended(enqueue({ itemGuid: data.status.itemGuid, kind: exitWriteKind(data), write: () => handleExit(writer, data) }));
                 break;
 
             default:
@@ -268,7 +280,7 @@ function exitWriteKind(event: PlayExitData): WriteKind {
     return isAbnormalExit(event) ? 'other' : 'final';
 }
 
-async function handleExit(fnapi: PlayApi, event: PlayExitData): Promise<void> {
+async function handleExit(writer: RecordWriter, event: PlayExitData): Promise<void> {
     if (isAbnormalExit(event)) {
         log.error(`播放器异常退出 (code ${event.code})`);
         return;
@@ -276,5 +288,5 @@ async function handleExit(fnapi: PlayApi, event: PlayExitData): Promise<void> {
 
     log.info('MPV exited with code:', event.code);
     log.info('最后播放位置:', event.status);
-    await finishPlayItem(fnapi, event.status);
+    await finishPlayItem(writer, event.status);
 }
