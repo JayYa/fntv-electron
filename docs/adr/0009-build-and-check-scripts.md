@@ -15,7 +15,7 @@ status: accepted
 ## 安装包内容（`package.json` 的 `build`）
 
 - `electronLanguages` 只留 `zh-CN`、`zh-TW`、`en-US`。客户端不设 `--lang`，Chromium 的语言跟随系统；系统语言的语言包被删掉时退回 `en-US`，网页端拿到的 `navigator.language` 和 `Accept-Language` 也跟着变成英文。留 `zh-TW`（约 1 MB）是为了繁体中文系统的用户不变成英文，`en-US` 是退回时用的，两者都不能删。Windows 上装好后少约 48 MiB，安装包少约 8.5 MiB（2026-12-01，3.6.0）。
-- `files` 只列运行时加载的图标（平台行为表里的窗口图标、托盘图标及其 `@2x`，加上托盘的兜底 `icon.png`），不收整个 `build/`：`icon.iconset`、`icon.icns`、签名配置和说明文档只给 electron-builder 打包时用，它直接从仓库的 `build/` 读。`tests/platform.test.cjs` 核对两边一致。
+- `files` 只列运行时加载的图标（平台行为表里的窗口图标、托盘图标及其 `@2x`，加上托盘的兜底 `icon.png`），不收整个 `build/`：`icon.iconset`、`icon.icns`、签名配置和说明文档只给 electron-builder 打包时用，它直接从仓库的 `build/` 读。`tests/packageContents.test.cjs` 核对两边一致。
 
 ## `check.cjs`（`pnpm run check`）
 
