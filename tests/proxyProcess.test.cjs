@@ -208,6 +208,24 @@ test('a playback session opened before the Proxy is ready fails when the Proxy c
     await assert.rejects(opening, /就绪前退出/);
 });
 
+test('a playback session opened after the Proxy failed to start fails at once', async (t) => {
+    const world = setup(t);
+    const starting = world.start();
+    world.latest().exit(1);
+    await assert.rejects(starting, /就绪前退出/);
+
+    await assert.rejects(world.proxy.openPlaybackSession(CONNECTION, ['item-1']), /就绪前退出/);
+});
+
+test('a playback session opened after the Proxy was reported unrecoverable fails at once', async (t) => {
+    const world = await startedOn(t, 41234);
+    world.latest().exit(1);
+    await settle();
+    await crashAndFailRestarts(t, world, 5);
+
+    await assert.rejects(world.proxy.openPlaybackSession(CONNECTION, ['item-1']), /重启 5 次都失败/);
+});
+
 test('a playback session opened while a crashed Proxy waits to restart is served by the restarted one', async (t) => {
     const world = await startedOn(t, 41234);
     world.latest().exit(1);

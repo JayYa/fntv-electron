@@ -54,7 +54,7 @@ if (!gotTheLock) {
 
             webUiSession.acceptConfirmedCertificates();
 
-            void startProxy();
+            startProxy().catch((error: unknown) => log.error('启动 Proxy 失败后退出应用出错:', error));
 
             mainWindow.start({ showBalloon: showTrayBalloon, downloadProgress: getUpdateChecker().downloadProgress });
             onPlaybackEnded(() => mainWindow.refreshWebUi());

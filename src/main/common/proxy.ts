@@ -65,6 +65,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
     let restartCountResetTimer: NodeJS.Timeout | null = null;
     let onUnrecoverable: ProxyStartOptions['onUnrecoverable'] = () => {};
     let launching: ProxyChild | null = null;
+    let gaveUp: Error | null = null;
     let waiters: Array<{ resolve(proxy: RunningProxy): void, reject(error: Error): void }> = [];
 
     function settleWaiters(result: RunningProxy | Error): void {
@@ -79,6 +80,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
     function whenRunning(): Promise<RunningProxy> {
         if (running) return Promise.resolve(running);
         if (stopping) return Promise.reject(new Error('Proxy 未运行'));
+        if (gaveUp) return Promise.reject(gaveUp);
         return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
     }
 
@@ -103,7 +105,6 @@ export function createProxy(deps: ProxyDeps): Proxy {
                     case 'ready':
                         ready = true;
                         clearTimeout(timer);
-                        if (launching === child) launching = null;
                         resolve({ child, control, port: message.port });
                         break;
                     case 'startFailed':
@@ -140,6 +141,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
             settleWaiters(error instanceof Error ? error : new Error(String(error)));
             throw error;
         }
+        if (launching === started.child) launching = null;
         if (stopping) {
             started.child.kill();
             settleWaiters(new Error('Proxy 未运行'));
@@ -163,11 +165,13 @@ export function createProxy(deps: ProxyDeps): Proxy {
                 await startOnce();
                 return;
             } catch (error) {
+                if (stopping) return;
                 log.error(`Proxy 重启失败 (第 ${restartAttempts} 次):`, error instanceof Error ? error.message : String(error));
             }
         }
         log.error(`Proxy 重启 ${MAX_RESTART_ATTEMPTS} 次都失败，应用即将退出`);
-        onUnrecoverable(new Error(`Proxy 重启 ${MAX_RESTART_ATTEMPTS} 次都失败`));
+        gaveUp = new Error(`Proxy 重启 ${MAX_RESTART_ATTEMPTS} 次都失败`);
+        onUnrecoverable(gaveUp);
     }
 
     return {
@@ -177,6 +181,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
                 await startOnce();
             } catch (error) {
                 if (stopping) return;
+                gaveUp = error instanceof Error ? error : new Error(String(error));
                 throw error;
             }
         },

@@ -26,6 +26,7 @@ status: accepted
 - 用户主动手动检查时，即使正在播放也立即弹框，并取消此前推迟的提示。
 - 用户选择“下载并安装”后在后台启动 `inAppUpdate.downloadAndInstall()`，不阻塞对话框调用返回；下载失败时的错误提示由 `InAppUpdate` 自行弹出。
 - 启动 3 秒后才自动检查更新，不拖慢启动。
+- `electron-updater`（加载约 200–300 毫秒）和 `semver` 不在启动时加载，第一次用到时才 `require`（#397）。
 
 ## 应用内更新（`src/modules/updater/inAppUpdate.ts`）
 
