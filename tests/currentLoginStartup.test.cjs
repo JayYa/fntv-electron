@@ -1,10 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const axios = require('axios');
 const {
     NAS,
-    FN_ID_HISTORY,
     ok,
+    FN_ID_HISTORY,
     rejected,
     setup,
     assertNothingSaved,
@@ -61,13 +60,11 @@ test('startup goes to the login page without asking FNMedia after the token was 
     const world = setup(t);
     await seedCurrentLogin(world.config);
     await world.config.clearToken();
-    let asked = false;
-    axios.get = async () => { asked = true; return ok({ username: 'alice' }); };
     const window = fakeStartupWindow();
 
     await world.currentLogin().restoreAtStartup(window);
 
-    assert.equal(asked, false);
+    assert.deepEqual(world.userInfoRequests(), []);
     assert.deepEqual(window.loaded.urls, []);
     assert.ok(isLoginPage(window.loaded.files[0]));
 });
@@ -93,13 +90,11 @@ test('a new login without a token saves nothing and does not open the web UI', a
 test('startup goes to the login page without asking FNMedia when the saved address is not an http address', async (t) => {
     const world = setup(t);
     await world.config.saveCurrentLogin({ account: 'alice', domain: 'nas.example:5667', token: 'saved-token', accessCode: '', useHttps: true });
-    let asked = false;
-    axios.get = async () => { asked = true; return ok({ username: 'alice' }); };
     const window = fakeStartupWindow();
 
     await world.currentLogin().restoreAtStartup(window);
 
-    assert.equal(asked, false);
+    assert.deepEqual(world.userInfoRequests(), []);
     assert.deepEqual(window.loaded.urls, []);
     assert.ok(isLoginPage(window.loaded.files[0]));
 });
