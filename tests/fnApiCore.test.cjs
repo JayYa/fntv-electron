@@ -5,23 +5,7 @@ const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 const { withoutElectron } = require('./helpers/fakeElectron.cjs');
-
-const CORE_DIR = path.join(__dirname, '..', 'dest', 'modules', 'fn_api', 'core');
-
-async function listen(t, server) {
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(resolve);
-    }));
-    return server.address().port;
-}
-
-function nasContext(overrides = {}) {
-    const logged = [];
-    const record = (...args) => logged.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '));
-    return { accessCookie: () => '', skipVerify: () => false, log: { warn: record, error: record }, logged, ...overrides };
-}
+const { CORE_DIR, listen, nasContext } = require('./helpers/localNas.cjs');
 
 test('the fn_api core layer loads in a plain Node process without requiring electron', (t) => {
     const requested = withoutElectron(t);

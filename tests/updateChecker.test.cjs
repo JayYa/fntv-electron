@@ -21,7 +21,7 @@ test('checks the latest release of the maintained repository', async (t) => {
 
 test('a repository without releases means no update, without retrying', async (t) => {
     const { checker, requests } = setupUpdateChecker(t, {
-        respond: () => { throw httpError(404); },
+        respond: () => { return httpError(404); },
     });
 
     const info = await checker.checkForUpdates();
@@ -32,7 +32,7 @@ test('a repository without releases means no update, without retrying', async (t
 
 test('manual check reports up to date when the repository has no releases', async (t) => {
     const { checker, dialogs } = setupUpdateChecker(t, {
-        respond: () => { throw httpError(404); },
+        respond: () => { return httpError(404); },
     });
 
     await checker.manualCheckForUpdates();
@@ -44,7 +44,7 @@ test('manual check reports up to date when the repository has no releases', asyn
 
 test('automatic check stays silent when the repository has no releases', async (t) => {
     const { checker, dialogs } = setupUpdateChecker(t, {
-        respond: () => { throw httpError(404); },
+        respond: () => { return httpError(404); },
     });
 
     await checker.autoCheckForUpdates();
@@ -54,7 +54,7 @@ test('automatic check stays silent when the repository has no releases', async (
 
 test('manual check still reports other GitHub failures after retrying', async (t) => {
     const { checker, dialogs, requests } = setupUpdateChecker(t, {
-        respond: () => { throw httpError(503); },
+        respond: () => { return httpError(503); },
     });
 
     await checker.manualCheckForUpdates();
@@ -62,6 +62,23 @@ test('manual check still reports other GitHub failures after retrying', async (t
     assert.equal(requests.filter((url) => url === LATEST_RELEASE_URL).length, 4);
     assert.equal(dialogs.length, 1);
     assert.equal(dialogs[0].type, 'error');
+});
+
+test('a failed check logs the GitHub status code', async (t) => {
+    const { checker, logText } = setupUpdateChecker(t, {
+        respond: () => httpError(503, { data: { message: 'Service Unavailable' } }),
+    });
+
+    await assert.rejects(checker.checkForUpdates(), /GitHub 返回 503/);
+    assert.match(logText(), /检查更新失败 \(尝试 4\/4\): HTTP 503 .*message=Service Unavailable/);
+});
+
+test('the API request carries the client User-Agent', async (t) => {
+    const { checker, fetches } = setupUpdateChecker(t, { respond: () => release('v2.7.0') });
+
+    await checker.checkForUpdates();
+
+    assert.equal(new Headers(fetches[0].init.headers).get('user-agent'), 'fntv-electron/2.6.2');
 });
 
 const LINUX_ARM64 = 'FNMedia_2.7.0_linux_arm64.AppImage';

@@ -3,35 +3,31 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const axios = require('axios');
 const { useFakeElectron } = require('./fakeElectron.cjs');
 const { startMainWindow } = require('./fakeMainWindow.cjs');
 const { fakeIpcMain } = require('./fakeIpc.cjs');
+const { startFakeNas, trustNasCertificates } = require('./fakeNas.cjs');
 
-const NAS = 'https://nas.example:5667';
-const PASSWORD_LOGIN = { domain: 'nas.example:5667', username: 'alice', password: 'secret', useHttps: true };
+const ok = (data) => ({ code: 0, msg: '', data });
+const rejected = (msg) => ({ code: 1, msg });
+const LOGIN_PATH = /\/v\/api\/v1\/login$/;
 
-const ok = (data) => ({ status: 200, headers: { 'content-type': 'application/json' }, data: { code: 0, msg: '', data } });
-const rejected = (msg) => ({ status: 200, headers: { 'content-type': 'application/json' }, data: { code: 1, msg } });
-const certificateError = () => Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
-
-function setup(t, {
+async function setup(t, {
     loginResponses = [],
     userInfo = ok({ username: 'alice' }),
+    untrustedCertificate = false,
     cookiesFail = false,
     trustCertificate = false,
     rememberCertificate = false,
     accessCodeStatus = null,
     encryptionAvailable = true,
     clearStorageHangs = false,
-    initialCookies = [],
 } = {}) {
     const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-current-login-'));
     const paths = { home: testRoot, temp: testRoot, userData: path.join(testRoot, '.fntv') };
     const ipc = fakeIpcMain();
-    const cookies = [...initialCookies];
+    const cookies = [];
     const dialogs = [];
-    const loginRequests = [];
     const gatewayRequests = [];
     const clearedStorages = [];
     let mainWindow = null;
@@ -125,32 +121,37 @@ function setup(t, {
 
     useFakeElectron(t, electronMock);
 
-    const originalPost = axios.post;
-    const originalGet = axios.get;
-    axios.post = async (url) => {
-        loginRequests.push(url);
-        const next = loginResponses.shift();
-        if (next instanceof Error) throw next;
-        return next;
-    };
-    axios.get = async () => userInfo;
-
     t.after(() => {
-        axios.post = originalPost;
-        axios.get = originalGet;
         fs.rmSync(testRoot, { recursive: true, force: true });
     });
 
+    const reply = (request) => {
+        if (request.method === 'POST' && LOGIN_PATH.test(request.path)) return loginResponses.shift();
+        return userInfo;
+    };
+    const nas = await startFakeNas(t, reply);
+    const movedNas = await startFakeNas(t, reply);
+    const nasRequests = () => [...nas.requests, ...movedNas.requests];
+
     fs.mkdirSync(paths.userData, { recursive: true });
+    if (!untrustedCertificate) trustNasCertificates(paths.userData, [nas, movedNas]);
     startMainWindow();
     const config = require('../../dest/modules/fn_config/loginStore.js');
     ipc.register(require('../../dest/main/ipc/login.js').loginHandlers);
 
+    const passwordLogin = { domain: nas.host, username: 'alice', password: 'secret', useHttps: true };
+
     return {
+        nas: nas.origin,
+        movedNas: movedNas.origin,
+        passwordLogin,
+        loginResponses,
         config,
         cookies,
         dialogs,
-        loginRequests,
+        loginRequests: () => nasRequests().filter((request) => LOGIN_PATH.test(request.path)).map(({ url }) => url),
+        userInfoRequests: () => nasRequests().filter((request) => request.path.endsWith('/v/api/v1/user/info')),
+        rejectedHandshakes: nas.rejectedHandshakes,
         gatewayRequests,
         clearedStorages,
         configFile: () => path.join(paths.userData, 'config.json'),
@@ -163,7 +164,7 @@ function setup(t, {
             delete require.cache[index];
             return require(index);
         },
-        login(loginData = PASSWORD_LOGIN) {
+        login(loginData = passwordLogin) {
             return ipc.invoke('login', loginData);
         },
     };
@@ -183,17 +184,14 @@ function fakeStartupWindow() {
     return { loaded, loadURL(url) { loaded.urls.push(url); }, loadFile(file) { loaded.files.push(file); } };
 }
 
-async function seedCurrentLogin(config) {
-    await config.saveCurrentLogin({ account: 'alice', domain: NAS, token: 'saved-token', accessCode: '', useHttps: true });
+async function seedCurrentLogin(world) {
+    await world.config.saveCurrentLogin({ account: 'alice', domain: world.nas, token: 'saved-token', accessCode: '', useHttps: true });
 }
 
 module.exports = {
-    NAS,
-    PASSWORD_LOGIN,
     FN_ID_HISTORY,
     ok,
     rejected,
-    certificateError,
     setup,
     assertNothingSaved,
     isLoginPage,

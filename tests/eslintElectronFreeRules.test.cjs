@@ -31,8 +31,8 @@ for (const [file, code] of forbidden) {
     });
 }
 
-test('lint allows Node built-ins, axios and the core layer in these modules', async () => {
-    assert.deepEqual(await messagesFor("import * as http from 'node:http';\nimport axios from 'axios';\nimport { TtlCache } from './ttlCache';\nexport const x = [http, axios, TtlCache];\n", CORE_FILE), []);
+test('lint allows Node built-ins, npm packages and the core layer in these modules', async () => {
+    assert.deepEqual(await messagesFor("import * as http from 'node:http';\nimport semver from 'semver';\nimport { TtlCache } from './ttlCache';\nexport const x = [http, semver, TtlCache];\n", CORE_FILE), []);
     assert.deepEqual(await messagesFor("import { TtlCache } from '../fn_api/core/ttlCache';\nimport { forward } from './forward';\nexport const x = [TtlCache, forward];\n", PROXY_FILE), []);
 });
 

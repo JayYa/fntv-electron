@@ -7,6 +7,7 @@ const {
     setupUpdateChecker,
     httpError,
     networkError,
+    releasePageRedirect,
     simulateHost,
 } = require('./helpers/updateChecker.cjs');
 
@@ -24,14 +25,6 @@ function rateLimited(status = 403) {
     });
 }
 
-function releasePageRedirect(tagName) {
-    return (config) => {
-        if (config?.maxRedirects !== 0) {
-            return { status: 200, headers: {}, data: '<html></html>' };
-        }
-        return { status: 302, headers: { location: `https://github.com/JayYa/fntv-electron/releases/tag/${tagName}` }, data: '' };
-    };
-}
 
 function apiCount(requests) {
     return requests.filter((url) => url === LATEST_RELEASE_URL).length;
@@ -39,7 +32,7 @@ function apiCount(requests) {
 
 test('a rate-limited API is not retried and the user is told when to retry', async (t) => {
     const { checker, dialogs, opened, requests } = setupUpdateChecker(t, {
-        respond: (url) => { throw url === LATEST_RELEASE_URL ? rateLimited() : networkError(); },
+        respond: (url) => { if (url === LATEST_RELEASE_URL) return rateLimited(); throw networkError(); },
         dialogResponse: 0,
     });
 
@@ -56,7 +49,7 @@ test('a rate-limited API is not retried and the user is told when to retry', asy
 
 test('HTTP 429 with an exhausted quota is not retried either', async (t) => {
     const { checker, requests } = setupUpdateChecker(t, {
-        respond: (url) => { throw url === LATEST_RELEASE_URL ? rateLimited(429) : networkError(); },
+        respond: (url) => { if (url === LATEST_RELEASE_URL) return rateLimited(429); throw networkError(); },
     });
 
     await assert.rejects(checker.checkForUpdates(), /GitHub 访问次数暂时用完/);
@@ -66,9 +59,9 @@ test('HTTP 429 with an exhausted quota is not retried either', async (t) => {
 test('when the API is rate-limited the release page redirect still finds the new version', async (t) => {
     simulateHost(t, 'win32', 'x64');
     const { checker } = setupUpdateChecker(t, {
-        respond: (url, config) => {
-            if (url === LATEST_RELEASE_URL) throw rateLimited();
-            if (url === LATEST_RELEASE_PAGE) return releasePageRedirect('v2.7.0')(config);
+        respond: (url, init) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            if (url === LATEST_RELEASE_PAGE) return releasePageRedirect('v2.7.0')(init);
             throw networkError();
         },
     });
@@ -85,9 +78,9 @@ test('when the API is rate-limited the release page redirect still finds the new
 test('the fallback download link for Linux x64 uses the x86_64 AppImage name', async (t) => {
     simulateHost(t, 'linux', 'x64');
     const { checker } = setupUpdateChecker(t, {
-        respond: (url, config) => {
-            if (url === LATEST_RELEASE_URL) throw rateLimited();
-            return releasePageRedirect('v2.7.0')(config);
+        respond: (url, init) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return releasePageRedirect('v2.7.0')(init);
         },
     });
 
@@ -100,9 +93,9 @@ test('the fallback download link goes through the download proxy when it is enab
     simulateHost(t, 'darwin', 'arm64');
     const { checker } = setupUpdateChecker(t, {
         config: { downloadProxyEnabled: true, downloadProxy: 'https://proxy.example/' },
-        respond: (url, config) => {
-            if (url === LATEST_RELEASE_URL) throw rateLimited();
-            return releasePageRedirect('v2.7.0')(config);
+        respond: (url, init) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return releasePageRedirect('v2.7.0')(init);
         },
     });
 
@@ -114,9 +107,9 @@ test('the fallback download link goes through the download proxy when it is enab
 test('the fallback reports no update when the redirect points at the current version', async (t) => {
     const { checker } = setupUpdateChecker(t, {
         version: '2.7.0',
-        respond: (url, config) => {
-            if (url === LATEST_RELEASE_URL) throw rateLimited();
-            return releasePageRedirect('v2.7.0')(config);
+        respond: (url, init) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return releasePageRedirect('v2.7.0')(init);
         },
     });
 
@@ -127,9 +120,9 @@ test('the fallback reports no update when the redirect points at the current ver
 
 test('checks before the rate limit resets skip the API and use the release page', async (t) => {
     const { checker, requests } = setupUpdateChecker(t, {
-        respond: (url, config) => {
-            if (url === LATEST_RELEASE_URL) throw rateLimited();
-            return releasePageRedirect('v2.7.0')(config);
+        respond: (url, init) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return releasePageRedirect('v2.7.0')(init);
         },
     });
 
@@ -142,9 +135,9 @@ test('checks before the rate limit resets skip the API and use the release page'
 
 test('a network failure still retries the API before falling back', async (t) => {
     const { checker, requests } = setupUpdateChecker(t, {
-        respond: (url, config) => {
+        respond: (url, init) => {
             if (url === LATEST_RELEASE_URL) throw networkError();
-            return releasePageRedirect('v2.7.0')(config);
+            return releasePageRedirect('v2.7.0')(init);
         },
     });
 
@@ -152,4 +145,28 @@ test('a network failure still retries the API before falling back', async (t) =>
 
     assert.equal(apiCount(requests), 4);
     assert.equal(info.latestVersion, '2.7.0');
+});
+
+test('a release page redirect without a Location fails the check and the log says why', async (t) => {
+    const { checker, logText } = setupUpdateChecker(t, {
+        respond: (url) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return { status: 302, headers: {}, data: '' };
+        },
+    });
+
+    await assert.rejects(checker.checkForUpdates(), /GitHub 访问次数暂时用完/);
+    assert.match(logText(), /Release 页面没有指向具体版本: 无 Location/);
+});
+
+test('a release page that answers without redirecting fails the check with its status in the log', async (t) => {
+    const { checker, logText } = setupUpdateChecker(t, {
+        respond: (url) => {
+            if (url === LATEST_RELEASE_URL) return rateLimited();
+            return { status: 200, headers: {}, data: '<html></html>' };
+        },
+    });
+
+    await assert.rejects(checker.checkForUpdates(), /GitHub 访问次数暂时用完/);
+    assert.match(logText(), /Release 页面回退失败: HTTP 200/);
 });

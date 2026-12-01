@@ -56,7 +56,7 @@ jobs:
         uses: ./.github/actions/install-dependencies
         timeout-minutes: 15
 
-      # 不装 Python：生产依赖（axios、node-mpv-2、semver）没有原生模块，electron-builder 的
+      # 不装 Python：生产依赖（electron-updater、node-mpv-2、semver）没有原生模块，electron-builder 的
       # @electron/rebuild 在三个平台上都不编译（日志 "installing native dependencies" 不到 1 秒完成），
       # 用不到 node-gyp；打 dmg 用的 dmgbuild 是 electron-builder 下载的独立可执行文件，自带 Python。
       # ci.yml 三个平台也不装 Python，pnpm install 照常通过。

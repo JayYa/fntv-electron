@@ -1,7 +1,9 @@
 import * as crypto from 'crypto';
-import axios, { AxiosResponse } from 'axios';
-import { setTimeout } from 'timers/promises';
+import http from 'http';
 import https from 'https';
+import { setTimeout } from 'timers/promises';
+import { promisify } from 'util';
+import zlib from 'zlib';
 import { isCertificateError } from './certificateError';
 import { composeCookieHeader } from './cookie';
 import { isHttpsPortMismatch } from './httpsPortMismatch';
@@ -98,10 +100,75 @@ function httpsAgent(rejectUnauthorized: boolean, ca: string[] | undefined, timeo
     return agent;
 }
 
+const httpAgents = new Map<number, http.Agent>();
+
+function httpAgent(timeout: number): http.Agent {
+    let agent = httpAgents.get(timeout);
+    if (!agent) {
+        agent = new http.Agent({ keepAlive: true, timeout, maxSockets: 10 });
+        httpAgents.set(timeout, agent);
+    }
+    return agent;
+}
+
+interface HttpResponse {
+    status: number;
+    headers: http.IncomingHttpHeaders;
+    body: string;
+}
+
+const gunzip = promisify(zlib.gunzip);
+const inflate = promisify(zlib.inflate);
+const inflateRaw = promisify(zlib.inflateRaw);
+const brotliDecompress = promisify(zlib.brotliDecompress);
+const ZLIB_FLUSH = { finishFlush: zlib.constants.Z_SYNC_FLUSH };
+
+function hasZlibHeader(raw: Buffer): boolean {
+    return (raw[0] & 0x0f) === 0x08;
+}
+
+async function decode(encoding: string | undefined, raw: Buffer): Promise<Buffer> {
+    if (raw.length === 0) return raw;
+    switch (encoding?.trim().toLowerCase()) {
+        case 'gzip':
+        case 'x-gzip': return gunzip(raw, ZLIB_FLUSH);
+        case 'deflate': return hasZlibHeader(raw) ? inflate(raw, ZLIB_FLUSH) : inflateRaw(raw, ZLIB_FLUSH);
+        case 'br': return brotliDecompress(raw);
+        default: return raw;
+    }
+}
+
+function send(url: URL, method: HttpMethod, headers: Record<string, string>, body: string | undefined, agent: http.Agent, timeout: number): Promise<HttpResponse> {
+    return new Promise((resolve, reject) => {
+        const transport = url.protocol === 'https:' ? https : http;
+        const req = transport.request(url, {
+            method: method.toUpperCase(),
+            headers: body === undefined ? headers : { ...headers, 'Content-Length': String(Buffer.byteLength(body)) },
+            agent,
+        }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('error', reject);
+            res.on('aborted', () => reject(Object.assign(new Error('响应未读完连接就断开了'), { code: 'ECONNRESET' })));
+            res.on('end', () => {
+                decode(res.headers['content-encoding'], Buffer.concat(chunks)).then((decoded) => resolve({
+                    status: res.statusCode ?? 0,
+                    headers: res.headers,
+                    body: decoded.toString('utf8'),
+                }), reject);
+            });
+        });
+        req.setTimeout(timeout, () => {
+            req.destroy(new Error(`等待响应超时（${timeout}ms 没有收到数据）`));
+        });
+        req.on('error', reject);
+        req.end(body);
+    });
+}
+
 const MAX_REDIRECTS = 5;
 
-function fnApiBody<T>(body: FnApiResponseData<T> | string): Partial<FnApiResponseData<T>> {
-    if (typeof body !== 'string') return body;
+function fnApiBody<T>(body: string): Partial<FnApiResponseData<T>> {
     try {
         return JSON.parse(body);
     } catch {
@@ -170,34 +237,31 @@ async function followingRedirects<T>(
 
     const authx = genFnAuthx(url, data);
 
-    const headers = {
+    const headers: Record<string, string> = {
+        "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json",
         "Authorization": token,
         "Authx": authx,
         "Cookie": composeCookieHeader(context.accessCookie(normalizedBaseUrl), req.cookie),
     };
 
-    const shouldIgnoreCert = context.skipVerify(normalizedBaseUrl);
-
-    const config = {
-        headers,
-        timeout: timeout,
-        maxRedirects: 0,
-        validateStatus: (status: number) => status >= 200 && status < 400,
-        httpsAgent: httpsAgent(!shouldIgnoreCert, context.ca, timeout),
-        ...(expect === 'raw' ? { responseType: 'text' as const } : {}),
-    };
+    const target = new URL(fullUrl);
+    const agent = target.protocol === 'https:'
+        ? httpsAgent(!context.skipVerify(normalizedBaseUrl), context.ca, timeout)
+        : httpAgent(timeout);
+    const body = method === HttpMethod.POST || method === HttpMethod.PUT ? JSON.stringify(data) : undefined;
 
     for (let attempt = 0; ; attempt++) {
         try {
-            let response: AxiosResponse<FnApiResponseData<T>>;
-
-            switch (method) {
-                case HttpMethod.GET: response = await axios.get(fullUrl, config); break;
-                case HttpMethod.POST: response = await axios.post(fullUrl, data, config); break;
-                case HttpMethod.PUT: response = await axios.put(fullUrl, data, config); break;
-                case HttpMethod.DELETE: response = await axios.delete(fullUrl, config); break;
-                default: throw new Error(`Unsupported method: ${method}`);
+            const response = await send(target, method, headers, body, agent, timeout);
+            if (response.status < 200 || response.status >= 400) {
+                const message = `NAS 返回 HTTP ${response.status}`;
+                context.log.error(`请求异常: ${message} | path: ${url}`);
+                if (attempt >= retries) {
+                    return failed(message);
+                }
+                await setTimeout(100);
+                continue;
             }
 
             if ([301, 302, 307, 308].includes(response.status)) {
@@ -233,12 +297,12 @@ async function followingRedirects<T>(
             const contentType = response.headers['content-type'];
             if (typeof contentType !== 'string' || !contentType.includes('application/json')) {
                 if (expect === 'raw') {
-                    return { ok: true, data: response.data as any };
+                    return { ok: true, data: response.body as any };
                 }
                 return failed(`响应不是 JSON（HTTP ${response.status}，Content-Type: ${contentType ?? '缺失'}）`);
             }
 
-            const res = fnApiBody<T>(response.data);
+            const res = fnApiBody<T>(response.body);
 
             if (res.code === 5000 && res.msg === 'invalid sign') {
                 if (attempt >= retries) {
@@ -260,9 +324,7 @@ async function followingRedirects<T>(
         } catch (error: any) {
             const errorCode = error.code || 'UNKNOWN';
             const errorMsg = error.message;
-            const responseStatus = error.response?.status ?? '无响应';
-
-            context.log.error(`请求异常: [${errorCode}] ${errorMsg} | HTTP: ${responseStatus} | path: ${url}`);
+            context.log.error(`请求异常: [${errorCode}] ${errorMsg} | path: ${url}`);
 
             if (isCertificateError(error) && !context.skipVerify(normalizedBaseUrl)) {
                 context.log.warn(`检测到证书验证错误: code: ${errorCode}, msg: ${errorMsg}, path: ${url}`);

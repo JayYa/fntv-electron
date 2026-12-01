@@ -2,12 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {
-    NAS,
-    PASSWORD_LOGIN,
     FN_ID_HISTORY,
     ok,
     rejected,
-    certificateError,
     setup,
     assertNothingSaved,
     isLoginPage,
@@ -16,22 +13,22 @@ const {
 } = require('./helpers/currentLoginWorld.cjs');
 
 test('password login saves the current login and history, then opens the web UI', async (t) => {
-    const world = setup(t, { loginResponses: [ok({ token: 'new-token' })] });
+    const world = await setup(t, { loginResponses: [ok({ token: 'new-token' })] });
 
     assert.deepEqual(await world.login(), { ok: true });
 
     const saved = await world.config.readCurrentLogin();
-    assert.equal(saved.domain, NAS);
+    assert.equal(saved.domain, world.nas);
     assert.equal(saved.token, 'new-token');
     assert.deepEqual((await world.config.listHistory()).map(({ domain, account }) => ({ domain, account })), [
-        { domain: 'nas.example:5667', account: 'alice' },
+        { domain: world.passwordLogin.domain, account: 'alice' },
     ]);
     assert.ok(world.cookies.some((cookie) => cookie.name === 'Trim-MC-token' && cookie.value === 'new-token'));
-    assert.deepEqual(world.mainWindow().loaded.urls, [`${NAS}/v`]);
+    assert.deepEqual(world.mainWindow().loaded.urls, [`${world.nas}/v`]);
 });
 
-test('password login logs the established login without the NAS address', async (t) => {
-    const world = setup(t, { loginResponses: [ok({ token: 'new-token' })] });
+test('password login logs the established login without the world.nas address', async (t) => {
+    const world = await setup(t, { loginResponses: [ok({ token: 'new-token' })] });
     const infos = [];
     t.mock.method(require('../dest/modules/logger/index.js'), 'info', (...args) => infos.push(args.join(' ')));
 
@@ -39,22 +36,22 @@ test('password login logs the established login without the NAS address', async 
 
     const established = infos.find((line) => line.includes('已建立当前登录'));
     assert.ok(established, infos.join(' | '));
-    const { hostname, port } = new URL(NAS);
+    const { hostname, port } = new URL(world.nas);
     assert.ok(!established.includes(hostname) && !established.includes(port), established);
 });
 
 test('password login keeps the path of an address served under a subpath', async (t) => {
-    const world = setup(t, { loginResponses: [ok({ token: 'new-token' })] });
+    const world = await setup(t, { loginResponses: [ok({ token: 'new-token' })] });
 
-    await world.login({ ...PASSWORD_LOGIN, domain: 'nas.example:5667/fn' });
+    await world.login({ ...world.passwordLogin, domain: `${world.passwordLogin.domain}/fn` });
 
-    assert.deepEqual(world.loginRequests, [`${NAS}/fn/v/api/v1/login`]);
-    assert.equal((await world.config.readCurrentLogin()).domain, `${NAS}/fn`);
-    assert.deepEqual(world.mainWindow().loaded.urls, [`${NAS}/fn/v`]);
+    assert.deepEqual(world.loginRequests(), [`${world.nas}/fn/v/api/v1/login`]);
+    assert.equal((await world.config.readCurrentLogin()).domain, `${world.nas}/fn`);
+    assert.deepEqual(world.mainWindow().loaded.urls, [`${world.nas}/fn/v`]);
 });
 
 test('when the login state cannot be restored, password login saves nothing and stays on the login page', async (t) => {
-    const world = setup(t, { loginResponses: [ok({ token: 'new-token' })], cookiesFail: true });
+    const world = await setup(t, { loginResponses: [ok({ token: 'new-token' })], cookiesFail: true });
 
     assert.deepEqual(await world.login(), {
         ok: false,
@@ -66,7 +63,7 @@ test('when the login state cannot be restored, password login saves nothing and 
 });
 
 test('a rejected password is reported as it came from FNMedia and nothing is saved', async (t) => {
-    const world = setup(t, { loginResponses: [rejected('用户名或密码错误')] });
+    const world = await setup(t, { loginResponses: [rejected('用户名或密码错误')] });
 
     assert.deepEqual(await world.login(), {
         ok: false,
@@ -76,73 +73,77 @@ test('a rejected password is reported as it came from FNMedia and nothing is sav
 });
 
 test('after the user trusts an untrusted certificate, password login is retried once and succeeds', async (t) => {
-    const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+    const world = await setup(t, {
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
     });
 
     assert.deepEqual(await world.login(), { ok: true });
 
     assert.deepEqual(world.dialogs, ['证书安全警告']);
-    assert.equal(world.loginRequests.length, 2);
+    assert.equal(world.rejectedHandshakes(), 1);
+    assert.equal(world.loginRequests().length, 1);
     assert.equal((await world.config.readCurrentLogin()).token, 'new-token');
-    assert.deepEqual(world.mainWindow().loaded.urls, [`${NAS}/v`]);
+    assert.deepEqual(world.mainWindow().loaded.urls, [`${world.nas}/v`]);
 });
 
 test('trusting a certificate without "remember" does not add the host to the trusted hosts kept across restarts', async (t) => {
-    const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+    const world = await setup(t, {
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
     });
 
     assert.deepEqual(await world.login(), { ok: true });
 
-    assert.equal(world.certTrust().isTrusted(NAS), true);
-    assert.equal(world.certTrustAfterRestart().isTrusted(NAS), false);
+    assert.equal(world.certTrust().isTrusted(world.nas), true);
+    assert.equal(world.certTrustAfterRestart().isTrusted(world.nas), false);
 });
 
 test('trusting a certificate with "remember" keeps the host trusted across restarts', async (t) => {
-    const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+    const world = await setup(t, {
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
         rememberCertificate: true,
     });
 
     assert.deepEqual(await world.login(), { ok: true });
 
-    assert.equal(world.certTrustAfterRestart().isTrusted(NAS), true);
+    assert.equal(world.certTrustAfterRestart().isTrusted(world.nas), true);
 });
 
 test('when the user does not trust the certificate, password login is cancelled and nothing is saved', async (t) => {
-    const world = setup(t, { loginResponses: [certificateError()] });
+    const world = await setup(t, { untrustedCertificate: true });
 
     assert.deepEqual(await world.login(), {
         ok: false,
         error: { title: '登录取消', message: '用户取消信任证书，无法继续登录。' },
     });
-    assert.equal(world.loginRequests.length, 1);
+    assert.equal(world.rejectedHandshakes(), 1);
+    assert.deepEqual(world.loginRequests(), []);
     await assertNothingSaved(world);
 });
 
 test('a rejected access code stops password login before the login request, and nothing is saved', async (t) => {
-    const world = setup(t, { accessCodeStatus: 403, loginResponses: [ok({ token: 'new-token' })] });
+    const world = await setup(t, { accessCodeStatus: 403, loginResponses: [ok({ token: 'new-token' })] });
 
-    assert.deepEqual(await world.login({ ...PASSWORD_LOGIN, accessCode: 'wrong-code' }), {
+    assert.deepEqual(await world.login({ ...world.passwordLogin, accessCode: 'wrong-code' }), {
         ok: false,
         error: { title: '访问码错误', message: '访问码错误，请检查后重试。' },
     });
-    assert.deepEqual(world.loginRequests, []);
+    assert.deepEqual(world.loginRequests(), []);
     await assertNothingSaved(world);
 });
 
 test('when FNMedia moves the login to another address, the current login and the web UI use that address', async (t) => {
-    const moved = 'https://nas2.example:5667';
-    const world = setup(t, {
-        loginResponses: [
-            { status: 302, headers: { location: `${moved}/v/api/v1/login` }, data: '' },
-            ok({ token: 'new-token' }),
-        ],
-    });
+    const world = await setup(t);
+    const moved = world.movedNas;
+    world.loginResponses.push(
+        { status: 302, headers: { location: `${moved}/v/api/v1/login` } },
+        ok({ token: 'new-token' }),
+    );
 
     assert.deepEqual(await world.login(), { ok: true });
 
@@ -151,7 +152,7 @@ test('when FNMedia moves the login to another address, the current login and the
 });
 
 test('when secure storage is unavailable, password login says so and saves nothing', async (t) => {
-    const world = setup(t, { loginResponses: [ok({ token: 'new-token' })], encryptionAvailable: false });
+    const world = await setup(t, { loginResponses: [ok({ token: 'new-token' })], encryptionAvailable: false });
 
     const reply = await world.login();
 
@@ -163,11 +164,11 @@ test('when secure storage is unavailable, password login says so and saves nothi
 });
 
 test('a login whose access code was already verified saves the current login and history without asking the gateway again', async (t) => {
-    const world = setup(t, { accessCodeStatus: 200 });
+    const world = await setup(t, { accessCodeStatus: 200 });
     const currentLogin = world.currentLogin();
     const window = fakeStartupWindow();
 
-    const granted = await currentLogin.verifyAccess(NAS, 'code');
+    const granted = await currentLogin.verifyAccess(world.nas, 'code');
     const result = await currentLogin.establishNewLogin(() => window, {
         access: granted,
         account: 'alice',
@@ -177,20 +178,20 @@ test('a login whose access code was already verified saves the current login and
 
     assert.deepEqual(result, { ok: true });
     assert.equal(world.gatewayRequests.length, 1);
-    assert.equal(world.accessGrant().getAccessCookieHeader(NAS), 'gateway=granted');
+    assert.equal(world.accessGrant().getAccessCookieHeader(world.nas), 'gateway=granted');
     const saved = await world.config.readCurrentLogin();
-    assert.equal(saved.domain, NAS);
+    assert.equal(saved.domain, world.nas);
     assert.equal(saved.token, 'fnid-token');
     assert.deepEqual((await world.config.listHistory()).map(({ domain }) => domain), ['alice-fnid']);
-    assert.deepEqual(window.loaded.urls, [`${NAS}/v`]);
+    assert.deepEqual(window.loaded.urls, [`${world.nas}/v`]);
 });
 
 test('when another verification cleared the access grant in between, the earlier verified address is verified again', async (t) => {
-    const world = setup(t, { accessCodeStatus: 200 });
+    const world = await setup(t, { accessCodeStatus: 200 });
     const currentLogin = world.currentLogin();
     const window = fakeStartupWindow();
 
-    const granted = await currentLogin.verifyAccess(NAS, 'code');
+    const granted = await currentLogin.verifyAccess(world.nas, 'code');
     await currentLogin.verifyAccess('https://other.example:5667', 'other-code');
     const result = await currentLogin.establishNewLogin(() => window, {
         access: granted,
@@ -201,15 +202,15 @@ test('when another verification cleared the access grant in between, the earlier
 
     assert.deepEqual(result, { ok: true });
     assert.equal(world.gatewayRequests.length, 3);
-    assert.equal(world.accessGrant().getAccessCookieHeader(NAS), 'gateway=granted');
+    assert.equal(world.accessGrant().getAccessCookieHeader(world.nas), 'gateway=granted');
     assert.equal(world.accessGrant().getAccessCookieHeader('https://other.example:5667'), '');
 });
 
 test('ending the current login clears the token, the access grant and the cookies before showing the login page', async (t) => {
-    const world = setup(t, { accessCodeStatus: 200 });
+    const world = await setup(t, { accessCodeStatus: 200 });
     const currentLogin = world.currentLogin();
     await currentLogin.establishNewLogin(() => fakeStartupWindow(), {
-        access: await currentLogin.verifyAccess(NAS, 'code'),
+        access: await currentLogin.verifyAccess(world.nas, 'code'),
         account: 'alice',
         token: 'fnid-token',
         history: FN_ID_HISTORY,
@@ -220,7 +221,7 @@ test('ending the current login clears the token, the access grant and the cookie
         stateWhenShown ??= {
             loginPage: isLoginPage(file),
             token: JSON.parse(fs.readFileSync(world.configFile(), 'utf8')).token,
-            grant: world.accessGrant().getAccessCookieHeader(NAS),
+            grant: world.accessGrant().getAccessCookieHeader(world.nas),
             clearedStorages: [...world.clearedStorages],
         };
     };
@@ -228,12 +229,12 @@ test('ending the current login clears the token, the access grant and the cookie
     await currentLogin.endCurrentLogin(window);
 
     assert.deepEqual(stateWhenShown, { loginPage: true, token: '', grant: '', clearedStorages: ['cookies'] });
-    assert.equal((await world.config.readCurrentLogin()).domain, NAS);
+    assert.equal((await world.config.readCurrentLogin()).domain, world.nas);
 });
 
 test('ending the current login still shows the login page when clearing the cookies never finishes', async (t) => {
-    const world = setup(t, { clearStorageHangs: true });
-    await seedCurrentLogin(world.config);
+    const world = await setup(t, { clearStorageHangs: true });
+    await seedCurrentLogin(world);
     const window = fakeStartupWindow();
     t.mock.timers.enable({ apis: ['setTimeout'] });
 
@@ -247,9 +248,9 @@ test('ending the current login still shows the login page when clearing the cook
 });
 
 test('a rejected access code fails verification with the access code error', async (t) => {
-    const world = setup(t, { accessCodeStatus: 401 });
+    const world = await setup(t, { accessCodeStatus: 401 });
 
-    await assert.rejects(world.currentLogin().verifyAccess(NAS, 'wrong-code'), {
+    await assert.rejects(world.currentLogin().verifyAccess(world.nas, 'wrong-code'), {
         name: 'LoginFailedError',
         reason: 'access-code-rejected',
         loginError: { title: '访问码错误', message: '访问码错误，请检查后重试。' },
