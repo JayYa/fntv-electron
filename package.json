@@ -66,6 +66,11 @@
         "appId": "com.qiaokes.fntv",
         "copyright": "Copyright (c) 2025 Tag mig hånden and fntv-electron contributors; modifications (c) 2026 JayYa",
         "compression": "normal",
+        "electronLanguages": [
+            "zh-CN",
+            "zh-TW",
+            "en-US"
+        ],
         "publish": {
             "provider": "generic",
             "url": "https://github.com/JayYa/fntv-electron/releases/latest/download/"
@@ -182,8 +187,11 @@
         },
         "files": [
             "dest",
-            "build",
-            "resource/login"
+            "resource/login",
+            "build/icon.png",
+            "build/icon.ico",
+            "build/iconTemplate2.png",
+            "build/iconTemplate2@2x.png"
         ]
     }
 }
