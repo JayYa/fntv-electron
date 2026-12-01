@@ -65,7 +65,7 @@ export function startProxyService(options: ProxyServiceOptions): Promise<ProxySe
     const deps: PlayVideoDeps = {
         sessions,
         cache: new TtlCache({ defaultTtl: 300 }),
-        ca: trustedCaCertificates(),
+        ca: trustedCaCertificates,
         log,
         limiter115: new RateLimiter(options.rateLimitIntervalMs),
         quarkMetaCache: new TtlCache({ defaultTtl: 200 * 60 }),

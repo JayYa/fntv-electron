@@ -64,10 +64,28 @@ export function createProxy(deps: ProxyDeps): Proxy {
     let restartAttempts = 0;
     let restartCountResetTimer: NodeJS.Timeout | null = null;
     let onUnrecoverable: ProxyStartOptions['onUnrecoverable'] = () => {};
+    let launching: ProxyChild | null = null;
+    let waiters: Array<{ resolve(proxy: RunningProxy): void, reject(error: Error): void }> = [];
+
+    function settleWaiters(result: RunningProxy | Error): void {
+        const pending = waiters;
+        waiters = [];
+        for (const waiter of pending) {
+            if (result instanceof Error) waiter.reject(result);
+            else waiter.resolve(result);
+        }
+    }
+
+    function whenRunning(): Promise<RunningProxy> {
+        if (running) return Promise.resolve(running);
+        if (stopping) return Promise.reject(new Error('Proxy 未运行'));
+        return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
+    }
 
     function launch(): Promise<RunningProxy> {
         return new Promise((resolve, reject) => {
             const child = deps.fork();
+            launching = child;
             const control = new ProxyControlClient((message) => child.postMessage(message));
             let ready = false;
             const timer = setTimeout(() => {
@@ -85,6 +103,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
                     case 'ready':
                         ready = true;
                         clearTimeout(timer);
+                        if (launching === child) launching = null;
                         resolve({ child, control, port: message.port });
                         break;
                     case 'startFailed':
@@ -98,6 +117,7 @@ export function createProxy(deps: ProxyDeps): Proxy {
             });
             child.once('exit', (code) => {
                 clearTimeout(timer);
+                if (launching === child) launching = null;
                 control.close(new Error(`Proxy 已退出 (code=${code})`));
                 if (!ready) {
                     reject(new Error(`Proxy 在就绪前退出 (code=${code})`));
@@ -113,8 +133,21 @@ export function createProxy(deps: ProxyDeps): Proxy {
     }
 
     async function startOnce(): Promise<void> {
-        running = await launch();
+        let started: RunningProxy;
+        try {
+            started = await launch();
+        } catch (error) {
+            settleWaiters(error instanceof Error ? error : new Error(String(error)));
+            throw error;
+        }
+        if (stopping) {
+            started.child.kill();
+            settleWaiters(new Error('Proxy 未运行'));
+            return;
+        }
+        running = started;
         log.info(`Proxy 已就绪，端口 ${running.port}`);
+        settleWaiters(running);
         if (restartCountResetTimer) clearTimeout(restartCountResetTimer);
         restartCountResetTimer = setTimeout(() => { restartAttempts = 0; }, RESTART_COUNT_RESET_MS);
     }
@@ -140,12 +173,16 @@ export function createProxy(deps: ProxyDeps): Proxy {
     return {
         async start(options) {
             onUnrecoverable = options.onUnrecoverable;
-            await startOnce();
+            try {
+                await startOnce();
+            } catch (error) {
+                if (stopping) return;
+                throw error;
+            }
         },
 
         async openPlaybackSession(connection, itemGuids, prefetch) {
-            const current = running;
-            if (!current) throw new Error('Proxy 未运行');
+            const current = await whenRunning();
             const session = await current.control.createPlaybackSession({
                 token: connection.token,
                 account: connection.account,
@@ -162,16 +199,17 @@ export function createProxy(deps: ProxyDeps): Proxy {
         async shutdown() {
             stopping = true;
             if (restartCountResetTimer) clearTimeout(restartCountResetTimer);
-            const current = running;
+            const child = running?.child ?? launching;
             running = null;
-            if (!current) return;
+            settleWaiters(new Error('Proxy 未运行'));
+            if (!child) return;
             await new Promise<void>((resolve) => {
                 const timer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS);
-                current.child.once('exit', () => {
+                child.once('exit', () => {
                     clearTimeout(timer);
                     resolve();
                 });
-                current.child.kill();
+                child.kill();
             });
         },
     };

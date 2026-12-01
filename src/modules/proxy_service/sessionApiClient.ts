@@ -6,7 +6,7 @@ import type { PlaybackSession } from './playbackSessions';
 
 export interface SessionApiDeps {
     cache: TtlCache;
-    ca: string[];
+    ca: () => string[];
     log: ProxyLog;
 }
 
@@ -15,7 +15,7 @@ export function sessionApiClient(session: PlaybackSession, deps: SessionApiDeps)
         accessCookie: () => session.accessCookie,
         skipVerify: () => session.skipVerify,
         log: deps.log,
-        ca: deps.ca,
+        ca: deps.ca(),
     };
     return new FnApiClient(context, session.domain, session.token, deps.cache);
 }

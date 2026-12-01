@@ -169,7 +169,6 @@ test('a Proxy that crashes is restarted after 3 seconds, and sessions come from 
 
     world.latest().exit(1);
     await assert.rejects(pending, /Proxy 已退出 \(code=1\)/);
-    await assert.rejects(world.proxy.openPlaybackSession(CONNECTION, ['item-1']), /Proxy 未运行/);
 
     await tick(t, 2999);
     assert.equal(world.children.length, 1);
@@ -180,6 +179,77 @@ test('a Proxy that crashes is restarted after 3 seconds, and sessions come from 
 
     const { urlFor } = await openSession(world);
     assert.match(urlFor('item-1'), /^http:\/\/127\.0\.0\.1:50000\//);
+    assert.deepEqual(world.unrecoverable, []);
+});
+
+test('a playback session opened before the Proxy is ready waits for it and uses the port it reports', async (t) => {
+    const world = setup(t);
+    const starting = world.start();
+    const opening = world.proxy.openPlaybackSession(CONNECTION, ['item-1']);
+    await settle();
+    assert.deepEqual(world.latest().sent, []);
+
+    world.latest().ready(41234);
+    await starting;
+    await settle();
+    world.latest().answerSession();
+
+    assert.match((await opening)('item-1'), /^http:\/\/127\.0\.0\.1:41234\//);
+});
+
+test('a playback session opened before the Proxy is ready fails when the Proxy cannot start', async (t) => {
+    const world = setup(t);
+    const starting = world.start();
+    const opening = world.proxy.openPlaybackSession(CONNECTION, ['item-1']);
+
+    world.latest().exit(1);
+
+    await assert.rejects(starting, /就绪前退出/);
+    await assert.rejects(opening, /就绪前退出/);
+});
+
+test('a playback session opened while a crashed Proxy waits to restart is served by the restarted one', async (t) => {
+    const world = await startedOn(t, 41234);
+    world.latest().exit(1);
+    await settle();
+
+    const opening = world.proxy.openPlaybackSession(CONNECTION, ['item-1']);
+    await tick(t, 3000);
+    world.latest().ready(50000);
+    await settle();
+    world.latest().answerSession();
+
+    assert.match((await opening)('item-1'), /^http:\/\/127\.0\.0\.1:50000\//);
+});
+
+test('a playback session opened while a crashed Proxy waits to restart fails when that restart fails', async (t) => {
+    const world = await startedOn(t, 41234);
+    world.latest().exit(1);
+    await settle();
+
+    const opening = world.proxy.openPlaybackSession(CONNECTION, ['item-1']);
+    const rejected = assert.rejects(opening, /就绪前退出/);
+    await tick(t, 3000);
+    world.latest().exit(1);
+
+    await rejected;
+});
+
+test('shutdown while the Proxy is starting ends it, and neither start nor waiting sessions report a start failure', async (t) => {
+    const world = setup(t);
+    const starting = world.start();
+    const opening = world.proxy.openPlaybackSession(CONNECTION, ['item-1']);
+    const openingRejected = assert.rejects(opening, /Proxy 未运行/);
+
+    const stopping = world.proxy.shutdown();
+    assert.equal(world.latest().killed, true);
+    world.latest().exit(0);
+
+    await stopping;
+    await starting;
+    await openingRejected;
+    await tick(t, 60000);
+    assert.equal(world.children.length, 1);
     assert.deepEqual(world.unrecoverable, []);
 });
 

@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
 import axios, { AxiosResponse } from 'axios';
 import { dialog, shell, app } from 'electron';
-import semver from 'semver';
 import * as preferences from '../fn_config/preferences';
 import * as log from '../logger';
 import {
@@ -188,7 +187,8 @@ export class UpdateChecker {
     }
 
     private isNewer(latestVersion: string): boolean {
-        return semver.gt(latestVersion, this.currentVersion);
+        const gt = require('semver/functions/gt') as typeof import('semver/functions/gt');
+        return gt(latestVersion, this.currentVersion);
     }
 
     getDownloadUrl(assets: GitHubAsset[], version: string): string | null {
