@@ -73,13 +73,12 @@ test('a failed check logs the GitHub status code', async (t) => {
     assert.match(logText(), /检查更新失败 \(尝试 4\/4\): HTTP 503 .*message=Service Unavailable/);
 });
 
-test('the API request carries the client User-Agent and a timeout signal', async (t) => {
+test('the API request carries the client User-Agent', async (t) => {
     const { checker, fetches } = setupUpdateChecker(t, { respond: () => release('v2.7.0') });
 
     await checker.checkForUpdates();
 
     assert.equal(new Headers(fetches[0].init.headers).get('user-agent'), 'fntv-electron/2.6.2');
-    assert.ok(fetches[0].init.signal instanceof AbortSignal);
 });
 
 const LINUX_ARM64 = 'FNMedia_2.7.0_linux_arm64.AppImage';

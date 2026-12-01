@@ -86,6 +86,11 @@ function setupUpdateChecker(t, { respond, version = '2.6.2', config = { download
     const dialogs = [];
     const opened = [];
     const events = [];
+    const answer = (url, init) => {
+        requests.push(url);
+        fetches.push({ url, init });
+        return respond(url, init);
+    };
     const electronMock = {
         app: createQuittingApp(events, {
             isPackaged,
@@ -109,16 +114,10 @@ function setupUpdateChecker(t, { respond, version = '2.6.2', config = { download
         net: {
             async fetch(url, init) {
                 if (init?.redirect === 'manual') throw new Error('Redirect was cancelled');
-                requests.push(url);
-                fetches.push({ url, init });
-                return toResponse(await respond(url, init));
+                return toResponse(await answer(url, init));
             },
             request(options) {
-                return fakeClientRequest(options, (url, init) => {
-                    requests.push(url);
-                    fetches.push({ url, init });
-                    return respond(url, init);
-                });
+                return fakeClientRequest(options, answer);
             },
         },
     };
@@ -160,9 +159,12 @@ function release(tagName, assetNames = []) {
     };
 }
 
+function bodyText(data) {
+    return data === null || typeof data === 'string' ? data : JSON.stringify(data);
+}
+
 function toResponse({ status = 200, headers = {}, data = null }) {
-    const body = data === null || typeof data === 'string' ? data : JSON.stringify(data);
-    return new Response(status === 204 || status === 304 ? null : body, { status, headers });
+    return new Response(status === 204 || status === 304 ? null : bodyText(data), { status, headers });
 }
 
 function fakeClientRequest({ url, redirect = 'follow' }, respond) {
@@ -179,7 +181,7 @@ function fakeClientRequest({ url, redirect = 'follow' }, respond) {
                     request.emit('redirect', status, 'GET', new URL(lower.location, url).href, lower);
                     return;
                 }
-                const response = Readable.from([typeof data === 'string' ? data : JSON.stringify(data)]);
+                const response = Readable.from([bodyText(data) ?? '']);
                 response.statusCode = status;
                 response.headers = lower;
                 request.emit('response', response);
