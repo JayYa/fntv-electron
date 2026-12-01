@@ -2,8 +2,8 @@ const path = require('node:path');
 
 const CORE_DIR = path.join(__dirname, '..', '..', 'dest', 'modules', 'fn_api', 'core');
 
-async function listen(t, server) {
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+async function listen(t, server, host = '127.0.0.1') {
+    await new Promise((resolve) => server.listen(0, host, resolve));
     t.after(() => new Promise((resolve) => {
         server.closeAllConnections();
         server.close(resolve);

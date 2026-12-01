@@ -17,6 +17,7 @@
 - 替换 `require` 的模块用 `tests/helpers/fakeElectron.cjs`：`useFakeElectron(t, 假对象, { platform })` 替换 `electron`，`useFakeModule` 替换其它模块，`withoutElectron` 模拟没有 Electron 的进程。它负责恢复、清理 `dest/` 模块缓存和模拟平台，lint 拦截别处改 `Module._load`。
 - Electron 假对象要包含各平台分支用到的 API，例如 Linux 才调用的 `safeStorage.getSelectedStorageBackend`。按平台跳过的测试，本地只确认它在本机是跳过而不是失败。
 - 网页端里的 preload 行为用 `tests/helpers/webUiPage.cjs`：它在 happy-dom 页面里运行打包后的 `dest/preload/bundle.js`，派发 pointer、click、键盘事件，读出发给主进程的 `play-movie`（`tests/takeover.test.cjs`）。
+- 发给 NAS 的请求用 `tests/helpers/fakeNas.cjs` 的 `startFakeNas` 在本机起假飞牛影视服务，NAS 地址填它返回的 `origin`，不替换 module，也不改写 `http`、`https` 的连接。HTTPS 假 NAS 的证书系统 CA 不认，要当作已信任时用 `trustNasCertificates` 写入客户端的信任主机列表（`trusted-hosts.json`），请求按已信任主机跳过证书校验。公网域名（`fnos.net`、FN Connect 中转）连不到本机，测这类地址的登录时替换 `ApiService.prototype.tokenAccepted`，只核对校验用的地址和 token（`tests/fnIdLogin.test.cjs`）。
 - 更新检查的测试经 `useFakeElectron` 替换 `net.fetch` 和 `net.request`，按 `{ status, headers, data }` 返回 GitHub 响应，抛错表示网络错误（`tests/helpers/updateChecker.cjs`）。假 `net.fetch` 和真的一样不支持 `redirect: 'manual'`。
 
 ## 只测外部行为

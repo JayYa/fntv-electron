@@ -4,19 +4,24 @@ const os = require('node:os');
 const path = require('node:path');
 const { useFakeElectron } = require('./fakeElectron.cjs');
 const { startMainWindow } = require('./fakeMainWindow.cjs');
-const { startFakeNasNetwork } = require('./fakeNasNetwork.cjs');
+const { startFakeNas, trustNasCertificates } = require('./fakeNas.cjs');
 
 const PASSWORD = 'plain-password-value';
 const ACCESS_CODE = 'plain-access-code';
-const NAS = 'https://nas.example.com:5667';
-const EVIL = 'https://nas.example.com.evil.com:5667';
+const NAS_HOSTNAME = '127.0.0.1';
 
 function fakeSingleDisplayScreen() {
     const display = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
     return { getAllDisplays: () => [display], getPrimaryDisplay: () => display };
 }
 
-function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token', domain: 'nas.example.com' }], sysConfigOauth = null } = {}) {
+async function setupLogin(t, {
+    accessCode = '',
+    tokenCookies = [{ value: 'cookie-token', domain: NAS_HOSTNAME }],
+    sysConfigOauth = null,
+    scheme = 'https',
+    host = NAS_HOSTNAME,
+} = {}) {
     const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-fnid-'));
     const paths = { home: testRoot, temp: testRoot, userData: path.join(testRoot, '.fntv') };
     const netRequests = [];
@@ -107,10 +112,12 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
 
     useFakeElectron(t, electronMock);
 
-    const nas = startFakeNasNetwork(t, ({ path: requestPath }) => {
+    const nas = await startFakeNas(t, ({ path: requestPath }) => {
         if (sysConfigOauth && requestPath === '/v/api/v1/sys/config') return { code: 0, msg: '', data: { nas_oauth: sysConfigOauth } };
         return { code: 0, msg: '', data: { username: 'alice' } };
-    });
+    }, { scheme, host });
+    trustNasCertificates(paths.userData, [nas]);
+    const nasUrl = new URL(nas.origin);
 
     startMainWindow();
     const { handleFnIdLogin } = require('../../dest/main/common/fnId/fnIdLogin.js');
@@ -129,6 +136,9 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
     };
 
     return {
+        nas: nas.origin,
+        httpNas: `http://${nasUrl.host}`,
+        evil: `${nasUrl.protocol}//${nasUrl.hostname}.evil.com:${nasUrl.port}`,
         netRequests,
         nasRequests: () => nas.requests.map(({ url, headers }) => ({ url, token: headers.authorization })),
         cookieSets,
@@ -164,7 +174,7 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
             oauthWindow.webContents.emit('console-message', { frame, message }, 1, message);
             await flush();
         },
-        async tokenCookieChanged(domain = 'nas.example.com') {
+        async tokenCookieChanged(domain = nasUrl.hostname) {
             oauthWindow.webContents.session.cookies.emit(
                 'changed', {}, { name: 'Trim-MC-token', value: 'cookie-token', domain }, 'explicit', false,
             );
@@ -179,4 +189,4 @@ const sysConfig = (url) => ({
     body: JSON.stringify({ data: { nas_oauth: { app_id: 'app1', url } } }),
 });
 
-module.exports = { PASSWORD, ACCESS_CODE, NAS, EVIL, setupLogin, sysConfig };
+module.exports = { PASSWORD, ACCESS_CODE, NAS_HOSTNAME, setupLogin, sysConfig };

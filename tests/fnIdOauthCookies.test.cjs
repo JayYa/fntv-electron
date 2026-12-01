@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { NAS, setupLogin, sysConfig } = require('./helpers/fnIdLogin.cjs');
+const { setupLogin, sysConfig } = require('./helpers/fnIdLogin.cjs');
 
 const loginCookie = () => ({ type: 'XHR', url: '/sac/rpcproxy/v1/new-user-guide/status', cookie: 'fnos-token=abc; other=x=y' });
 
@@ -13,13 +13,14 @@ async function reachOauth(login, nas) {
     return oauthWindow;
 }
 
-for (const [nas, domain] of [
-    ['https://[fd00::1]:5666', '[fd00::1]'],
-    ['http://192.168.1.2:5666', '192.168.1.2'],
-    ['https://nas.example.com', 'nas.example.com'],
+for (const { scheme, host, domain } of [
+    { scheme: 'https', host: '::1', domain: '[::1]' },
+    { scheme: 'http', host: '127.0.0.1', domain: '127.0.0.1' },
+    { scheme: 'https', host: 'localhost', domain: 'localhost' },
 ]) {
-    test(`forwards the login cookies to the OAuth address ${nas} with the cookie domain ${domain}`, async (t) => {
-        const login = setupLogin(t);
+    test(`forwards the login cookies to the OAuth address of a ${scheme} NAS at ${host} with the cookie domain ${domain}`, async (t) => {
+        const login = await setupLogin(t, { scheme, host });
+        const { nas } = login;
         const oauthWindow = await reachOauth(login, nas);
 
         const forwarded = login.cookieSets.filter((cookie) => cookie.name !== 'mode');
@@ -33,22 +34,24 @@ for (const [nas, domain] of [
 }
 
 test('a cookie the session refuses is logged as a warning without its value and the login still moves to the OAuth page', async (t) => {
-    const login = setupLogin(t);
+    const login = await setupLogin(t);
     const warnings = [];
     t.mock.method(require('../dest/modules/logger/index.js'), 'warn', (...args) => warnings.push(args.map(String).join(' ')));
     const oauthWindow = await login.start();
     login.refuseCookies();
-    await reachOauth(login, NAS);
+    await reachOauth(login, login.nas);
 
-    assert.ok(oauthWindow.loaded.at(-1)?.startsWith(`${NAS}/signin?client_id=app1&`), oauthWindow.loaded.at(-1));
+    assert.ok(oauthWindow.loaded.at(-1)?.startsWith(`${login.nas}/signin?client_id=app1&`), oauthWindow.loaded.at(-1));
     const cookieWarnings = warnings.filter((line) => line.includes('Cookie'));
     assert.equal(cookieWarnings.length, 3);
     assert.ok(cookieWarnings.every((line) => !line.includes('abc')));
 });
 
 test('the OAuth configuration the client requests itself forwards the cookies and moves to the same OAuth page', async (t) => {
-    const nas = 'https://[fd00::1]:5666';
-    const login = setupLogin(t, { sysConfigOauth: { app_id: 'app1', url: nas } });
+    const sysConfigOauth = { app_id: 'app1' };
+    const login = await setupLogin(t, { host: '::1', sysConfigOauth });
+    const { nas } = login;
+    sysConfigOauth.url = nas;
     const oauthWindow = await login.start();
     login.navigate('will-navigate', `${nas}/v`);
     await login.finishLoad(`${nas}/v`);
@@ -56,6 +59,6 @@ test('the OAuth configuration the client requests itself forwards the cookies an
     await login.bridge(loginCookie());
 
     assert.ok(login.nasRequests().some((request) => request.url.includes('/v/api/v1/sys/config')));
-    assert.ok(login.cookieSets.some((cookie) => cookie.name === 'fnos-token' && cookie.domain === '[fd00::1]'));
+    assert.ok(login.cookieSets.some((cookie) => cookie.name === 'fnos-token' && cookie.domain === '[::1]'));
     assert.equal(oauthWindow.loaded.at(-1), `${nas}/signin?client_id=app1&redirect_uri=${encodeURIComponent(`${nas}/v/oauth/result`)}`);
 });
