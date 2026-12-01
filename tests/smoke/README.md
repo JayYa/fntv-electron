@@ -12,9 +12,12 @@
 
 - 跳过三条只对安装包成立的断言：进程架构（用的是宿主架构的 Electron）、`app.log` 在 `~/.fntv/logs`、Electron 默认 userData 下没有 `logs/`（未打包时日志写到仓库下的 `log/`，`src/modules/logger/logger.ts`）。
 - 启动前清空仓库下的 `log/`，日志不随 HOME 隔离。
-- `HTTPS_PROXY`、`HTTP_PROXY` 指向 `127.0.0.1:9`，`NO_PROXY` 放行本机：启动 3 秒后的更新检查用 axios 访问 GitHub，这样请求立即失败、只记日志，不受网络波动影响。
 - Linux 加 `--no-sandbox`：`node_modules` 里的 `chrome-sandbox` 不是 setuid root，Ubuntu 24.04 又限制非特权用户命名空间。
 - Windows 不论是否在 CI 上都用 `--user-data-dir` 隔离到临时目录，不碰 runner 的真实用户目录。
+
+## 更新检查
+
+两种模式都给客户端加 Chromium 参数 `--proxy-server=127.0.0.1:9`（`launch.cjs` 的 `UNREACHABLE_PROXY_ARGS`）：启动 3 秒后的更新检查经 Electron 的 `net` 走 Chromium 网络栈，请求立即失败、只记日志，不受网络波动影响。Chromium 默认让本机地址绕过代理，假 NAS 不受影响；Proxy 子进程用 Node 网络栈，也不受影响。
 
 ## 用户数据隔离
 

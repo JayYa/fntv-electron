@@ -8,6 +8,8 @@ status: accepted
 
 ## 检查源、重试与回退
 
+- 请求经 Electron 主进程的 `net` 模块走 Chromium 网络栈，跟随系统代理设置，和 `electron-updater` 下载安装包是同一套网络栈；不读 `HTTP(S)_PROXY` 环境变量。API 请求用 `net.fetch`，读 Release 页面跳转用 `net.request` 加 `redirect: 'manual'`，从 `redirect` 事件拿跳转地址：Electron 45 的 `net.fetch` 遇到 `redirect: 'manual'` 直接 reject（“Redirect was cancelled”），拿不到 `Location`（2026-12-01 实测）。每个请求最多 10 秒（`AbortSignal.timeout`）。
+- 响应码不是期望的（API 期望 2xx，Release 页面期望 3xx）时抛 `GitHubHttpError`，带 `status`、响应头和 GitHub 返回的 `message`。是否重试（`isRetryable`）、限流恢复时间（`rateLimitResetAt`）和日志描述（`describeGitHubError`）都读它；不是 `GitHubHttpError` 的错误按网络错误处理。
 - 优先请求 GitHub Releases API；当仓库尚未发布任何 Release 时 GitHub 返回 404，视为“暂无更新”而非检查失败。
 - API 请求使用指数退避重试，但只重试网络错误和 5xx，4xx 原样抛出：4xx 在几秒内不会恢复，重试只会白白消耗 GitHub API 额度。
 - 触发限流时将恢复时间 `rateLimitedUntil` 记在内存中，恢复前不再请求 API。API 失败或处于限流期时，回退到请求 GitHub Release 页面的重定向拿最新 tag（`fetchLatestTagFromReleasePage`），再按构建命名规则（`expectedAssetName`）拼出安装包链接。
