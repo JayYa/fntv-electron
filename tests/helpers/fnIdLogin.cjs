@@ -2,9 +2,9 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const axios = require('axios');
 const { useFakeElectron } = require('./fakeElectron.cjs');
 const { startMainWindow } = require('./fakeMainWindow.cjs');
+const { startFakeNasNetwork } = require('./fakeNasNetwork.cjs');
 
 const PASSWORD = 'plain-password-value';
 const ACCESS_CODE = 'plain-access-code';
@@ -20,7 +20,6 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
     const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-fnid-'));
     const paths = { home: testRoot, temp: testRoot, userData: path.join(testRoot, '.fntv') };
     const netRequests = [];
-    const nasRequests = [];
     const cookieSets = [];
     let cookieSetFails = false;
     let oauthWindow = null;
@@ -108,18 +107,10 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
 
     useFakeElectron(t, electronMock);
 
-    const originalAxiosGet = axios.get;
-    axios.get = async (url, config) => {
-        nasRequests.push({ url, token: config.headers.Authorization });
-        if (sysConfigOauth && url.includes('/v/api/v1/sys/config')) {
-            return { status: 200, headers: { 'content-type': 'application/json' }, data: { code: 0, msg: '', data: { nas_oauth: sysConfigOauth } } };
-        }
-        return {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-            data: { code: 0, msg: '', data: { username: 'alice' } },
-        };
-    };
+    const nas = startFakeNasNetwork(t, ({ path: requestPath }) => {
+        if (sysConfigOauth && requestPath === '/v/api/v1/sys/config') return { code: 0, msg: '', data: { nas_oauth: sysConfigOauth } };
+        return { code: 0, msg: '', data: { username: 'alice' } };
+    });
 
     startMainWindow();
     const { handleFnIdLogin } = require('../../dest/main/common/fnId/fnIdLogin.js');
@@ -130,7 +121,6 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
     t.after(async () => {
         oauthWindow?.close();
         await finished;
-        axios.get = originalAxiosGet;
         fs.rmSync(testRoot, { recursive: true, force: true });
     });
 
@@ -140,7 +130,7 @@ function setupLogin(t, { accessCode = '', tokenCookies = [{ value: 'cookie-token
 
     return {
         netRequests,
-        nasRequests,
+        nasRequests: () => nas.requests.map(({ url, headers }) => ({ url, token: headers.authorization })),
         cookieSets,
         refuseCookies() { cookieSetFails = true; },
         finished,

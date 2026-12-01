@@ -188,7 +188,7 @@ for (const { name, page, confirmed, domain, baseUrl } of [
         await login.tokenCookieChanged(domain);
         assert.deepEqual(await login.finished, { ok: true });
 
-        assert.deepEqual(login.nasRequests, [{ url: `${baseUrl}/v/api/v1/user/info`, token: 'nas-token' }]);
+        assert.deepEqual(login.nasRequests(), [{ url: `${baseUrl}/v/api/v1/user/info`, token: 'nas-token' }]);
         assert.equal((await login.readCurrentLogin()).token, 'nas-token');
         assert.equal((await login.readCurrentLogin()).domain, baseUrl);
         assert.deepEqual(login.mainWindowLoaded(), [`${baseUrl}/v`]);
@@ -209,7 +209,7 @@ test('skips a token cookie of another site and uses the one of the confirmed NAS
     await login.tokenCookieChanged();
     await login.finished;
 
-    assert.deepEqual(login.nasRequests, [{ url: `${NAS}/v/api/v1/user/info`, token: 'nas-token' }]);
+    assert.deepEqual(login.nasRequests(), [{ url: `${NAS}/v/api/v1/user/info`, token: 'nas-token' }]);
     assert.equal((await login.readCurrentLogin()).token, 'nas-token');
 });
 
@@ -221,7 +221,7 @@ test('never sends a token cookie of another site to the NAS', async (t) => {
 
     await login.tokenCookieChanged();
 
-    assert.deepEqual(login.nasRequests, []);
+    assert.deepEqual(login.nasRequests(), []);
     assert.deepEqual(login.mainWindowLoaded(), []);
 });
 
@@ -274,7 +274,7 @@ test('a token cookie change on another site does not start the login check', asy
 
     await login.tokenCookieChanged('evil.com');
 
-    assert.deepEqual(login.nasRequests, []);
+    assert.deepEqual(login.nasRequests(), []);
 });
 
 test('treats only URL-safe 6 to 30 character input as an FN ID', () => {

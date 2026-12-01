@@ -7,7 +7,6 @@ const {
     FN_ID_HISTORY,
     ok,
     rejected,
-    certificateError,
     setup,
     assertNothingSaved,
     isLoginPage,
@@ -48,7 +47,7 @@ test('password login keeps the path of an address served under a subpath', async
 
     await world.login({ ...PASSWORD_LOGIN, domain: 'nas.example:5667/fn' });
 
-    assert.deepEqual(world.loginRequests, [`${NAS}/fn/v/api/v1/login`]);
+    assert.deepEqual(world.loginRequests(), [`${NAS}/fn/v/api/v1/login`]);
     assert.equal((await world.config.readCurrentLogin()).domain, `${NAS}/fn`);
     assert.deepEqual(world.mainWindow().loaded.urls, [`${NAS}/fn/v`]);
 });
@@ -77,21 +76,24 @@ test('a rejected password is reported as it came from FNMedia and nothing is sav
 
 test('after the user trusts an untrusted certificate, password login is retried once and succeeds', async (t) => {
     const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
     });
 
     assert.deepEqual(await world.login(), { ok: true });
 
     assert.deepEqual(world.dialogs, ['证书安全警告']);
-    assert.equal(world.loginRequests.length, 2);
+    assert.equal(world.rejectedHandshakes(), 1);
+    assert.equal(world.loginRequests().length, 1);
     assert.equal((await world.config.readCurrentLogin()).token, 'new-token');
     assert.deepEqual(world.mainWindow().loaded.urls, [`${NAS}/v`]);
 });
 
 test('trusting a certificate without "remember" does not add the host to the trusted hosts kept across restarts', async (t) => {
     const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
     });
 
@@ -103,7 +105,8 @@ test('trusting a certificate without "remember" does not add the host to the tru
 
 test('trusting a certificate with "remember" keeps the host trusted across restarts', async (t) => {
     const world = setup(t, {
-        loginResponses: [certificateError(), ok({ token: 'new-token' })],
+        untrustedCertificate: true,
+        loginResponses: [ok({ token: 'new-token' })],
         trustCertificate: true,
         rememberCertificate: true,
     });
@@ -114,13 +117,14 @@ test('trusting a certificate with "remember" keeps the host trusted across resta
 });
 
 test('when the user does not trust the certificate, password login is cancelled and nothing is saved', async (t) => {
-    const world = setup(t, { loginResponses: [certificateError()] });
+    const world = setup(t, { untrustedCertificate: true });
 
     assert.deepEqual(await world.login(), {
         ok: false,
         error: { title: '登录取消', message: '用户取消信任证书，无法继续登录。' },
     });
-    assert.equal(world.loginRequests.length, 1);
+    assert.equal(world.rejectedHandshakes(), 1);
+    assert.deepEqual(world.loginRequests(), []);
     await assertNothingSaved(world);
 });
 
@@ -131,7 +135,7 @@ test('a rejected access code stops password login before the login request, and 
         ok: false,
         error: { title: '访问码错误', message: '访问码错误，请检查后重试。' },
     });
-    assert.deepEqual(world.loginRequests, []);
+    assert.deepEqual(world.loginRequests(), []);
     await assertNothingSaved(world);
 });
 
@@ -139,7 +143,7 @@ test('when FNMedia moves the login to another address, the current login and the
     const moved = 'https://nas2.example:5667';
     const world = setup(t, {
         loginResponses: [
-            { status: 302, headers: { location: `${moved}/v/api/v1/login` }, data: '' },
+            { status: 302, headers: { location: `${moved}/v/api/v1/login` } },
             ok({ token: 'new-token' }),
         ],
     });

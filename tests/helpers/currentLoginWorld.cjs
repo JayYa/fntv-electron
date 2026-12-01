@@ -3,21 +3,22 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const axios = require('axios');
 const { useFakeElectron } = require('./fakeElectron.cjs');
 const { startMainWindow } = require('./fakeMainWindow.cjs');
 const { fakeIpcMain } = require('./fakeIpc.cjs');
+const { startFakeNasNetwork } = require('./fakeNasNetwork.cjs');
 
 const NAS = 'https://nas.example:5667';
 const PASSWORD_LOGIN = { domain: 'nas.example:5667', username: 'alice', password: 'secret', useHttps: true };
 
-const ok = (data) => ({ status: 200, headers: { 'content-type': 'application/json' }, data: { code: 0, msg: '', data } });
-const rejected = (msg) => ({ status: 200, headers: { 'content-type': 'application/json' }, data: { code: 1, msg } });
-const certificateError = () => Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+const ok = (data) => ({ code: 0, msg: '', data });
+const rejected = (msg) => ({ code: 1, msg });
+const LOGIN_PATH = /\/v\/api\/v1\/login$/;
 
 function setup(t, {
     loginResponses = [],
     userInfo = ok({ username: 'alice' }),
+    untrustedCertificate = false,
     cookiesFail = false,
     trustCertificate = false,
     rememberCertificate = false,
@@ -31,7 +32,6 @@ function setup(t, {
     const ipc = fakeIpcMain();
     const cookies = [...initialCookies];
     const dialogs = [];
-    const loginRequests = [];
     const gatewayRequests = [];
     const clearedStorages = [];
     let mainWindow = null;
@@ -125,19 +125,12 @@ function setup(t, {
 
     useFakeElectron(t, electronMock);
 
-    const originalPost = axios.post;
-    const originalGet = axios.get;
-    axios.post = async (url) => {
-        loginRequests.push(url);
-        const next = loginResponses.shift();
-        if (next instanceof Error) throw next;
-        return next;
-    };
-    axios.get = async () => userInfo;
+    const nas = startFakeNasNetwork(t, (request) => {
+        if (request.method === 'POST' && LOGIN_PATH.test(request.path)) return loginResponses.shift();
+        return userInfo;
+    }, { trustedCertificate: !untrustedCertificate });
 
     t.after(() => {
-        axios.post = originalPost;
-        axios.get = originalGet;
         fs.rmSync(testRoot, { recursive: true, force: true });
     });
 
@@ -150,7 +143,9 @@ function setup(t, {
         config,
         cookies,
         dialogs,
-        loginRequests,
+        loginRequests: () => nas.requests.filter((request) => LOGIN_PATH.test(request.path)).map(({ url }) => url),
+        userInfoRequests: () => nas.requests.filter((request) => request.path.endsWith('/v/api/v1/user/info')),
+        rejectedHandshakes: nas.rejectedHandshakes,
         gatewayRequests,
         clearedStorages,
         configFile: () => path.join(paths.userData, 'config.json'),
@@ -193,7 +188,6 @@ module.exports = {
     FN_ID_HISTORY,
     ok,
     rejected,
-    certificateError,
     setup,
     assertNothingSaved,
     isLoginPage,

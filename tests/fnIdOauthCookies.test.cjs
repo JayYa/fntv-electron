@@ -55,7 +55,7 @@ test('the OAuth configuration the client requests itself forwards the cookies an
 
     await login.bridge(loginCookie());
 
-    assert.ok(login.nasRequests.some((request) => request.url.includes('/v/api/v1/sys/config')));
+    assert.ok(login.nasRequests().some((request) => request.url.includes('/v/api/v1/sys/config')));
     assert.ok(login.cookieSets.some((cookie) => cookie.name === 'fnos-token' && cookie.domain === '[fd00::1]'));
     assert.equal(oauthWindow.loaded.at(-1), `${nas}/signin?client_id=app1&redirect_uri=${encodeURIComponent(`${nas}/v/oauth/result`)}`);
 });
