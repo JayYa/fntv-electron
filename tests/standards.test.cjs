@@ -154,6 +154,11 @@ test('original author attribution stays in the package, README and login page', 
     }
 });
 
+test('the package keeps the Chinese locales and the en-US fallback', () => {
+    const { build } = JSON.parse(read('package.json'));
+    assert.deepEqual(build.electronLanguages, ['zh-CN', 'zh-TW', 'en-US']);
+});
+
 test('pnpm uses the hoisted node linker', () => {
     const result = spawnSync('pnpm config get nodeLinker', { cwd: root, encoding: 'utf8', shell: true });
 
