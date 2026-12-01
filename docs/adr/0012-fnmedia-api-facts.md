@@ -24,6 +24,7 @@ status: accepted
 - 请求从不 reject，结果是 `{ ok: true, data, movedTo? }` 或 `{ ok: false, failure: { kind, message } }`；`kind` 只有调用方会区分的 `certificate`、`https-port-mismatch`，其余都是 `failed`。`request()` 只在 `fn_api` 内部用，其它 module 通过 `FnApiClient`（主进程是 `ApiService`）调用。
 - POST 和 PUT 的请求体里总要加一个随机的 `nonce` 字段（防重放），它和其它字段一起进 `Authx` 签名。
 - 请求用 Node 自带的 `node:http` 和 `node:https` 发出，不依赖 Electron，主进程和 Proxy 子进程共用（以前用 axios，两个进程启动时各加载一次，#398）。发送那一步写在 `request.ts` 内部，不单独成为 module，测试也不替换它，测试在本机起 HTTP/HTTPS 服务器。发送那一步拿到任何状态码都正常返回，只在网络错误、TLS 错误和超时时 reject；状态码由 `request()` 判断：200–399 进入后面的逻辑（3xx 按重定向处理，再按 `Content-Type` 判断），其余算失败，和网络错误一样按 `retries` 重试。超时按连接空闲计算（`req.setTimeout`，默认 10 秒），持续有数据的较大响应（字幕）不会因为总耗时长被切断。
+- 发给 NAS 的请求不带 `User-Agent`，以前 axios 带的是 `axios/<版本号>`（#398）。
 - 请求不发 `Accept-Encoding`；响应仍带 `Content-Encoding: gzip`、`deflate` 或 `br` 时，用 Node 自带的 zlib 解压。响应体一律按 UTF-8 文本读出，期望 JSON 时由 `request()` 自己解析，解析不了当空对象处理（于是按 `code` 不为 0 报失败）。
 - 发给 NAS 的请求不读 `HTTP_PROXY`、`HTTPS_PROXY` 环境变量，直连 NAS。这是有意的：axios 会读这些变量，NAS 多在局域网，经环境变量里的代理会绕远路或被拦截；Proxy 向直链地址取流时本来就不读（#398）。
 - 重定向由 `request()` 自己跟随：新地址要按新的 baseUrl 重新签名、重新取访问授权 Cookie 和证书信任结果，重定向换了 origin 时，把最终的 baseUrl 作为成功结果的 `movedTo` 报给调用方，同一 origin 内换路径不报。重定向最多跟随 5 次，和访问码验证（ADR-0002）一致，超过时报「重定向次数过多」；跟随重定向不消耗 `retries`，`retries` 只管签名错误和网络错误的重试，所以 `retries: 0` 的调用（`tokenAccepted()`：启动时校验已保存的 token、FN ID 窗口检查 Cookie）遇到 80 跳 5666 之类的重定向也能到达目标（#278）。

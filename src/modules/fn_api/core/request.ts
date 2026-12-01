@@ -117,12 +117,6 @@ interface HttpResponse {
     body: string;
 }
 
-class HttpStatusError extends Error {
-    constructor(readonly status: number) {
-        super(`Request failed with status code ${status}`);
-    }
-}
-
 const gunzip = promisify(zlib.gunzip);
 const inflate = promisify(zlib.inflate);
 const inflateRaw = promisify(zlib.inflateRaw);
@@ -165,7 +159,7 @@ function send(url: URL, method: HttpMethod, headers: Record<string, string>, bod
             });
         });
         req.setTimeout(timeout, () => {
-            req.destroy(Object.assign(new Error(`timeout of ${timeout}ms exceeded`), { code: 'ECONNABORTED' }));
+            req.destroy(new Error(`等待响应超时（${timeout}ms 没有收到数据）`));
         });
         req.on('error', reject);
         req.end(body);
@@ -260,7 +254,15 @@ async function followingRedirects<T>(
     for (let attempt = 0; ; attempt++) {
         try {
             const response = await send(target, method, headers, body, agent, timeout);
-            if (response.status < 200 || response.status >= 400) throw new HttpStatusError(response.status);
+            if (response.status < 200 || response.status >= 400) {
+                const message = `NAS 返回 HTTP ${response.status}`;
+                context.log.error(`请求异常: ${message} | path: ${url}`);
+                if (attempt >= retries) {
+                    return failed(message);
+                }
+                await setTimeout(100);
+                continue;
+            }
 
             if ([301, 302, 307, 308].includes(response.status)) {
                 const location = response.headers.location;
@@ -322,9 +324,7 @@ async function followingRedirects<T>(
         } catch (error: any) {
             const errorCode = error.code || 'UNKNOWN';
             const errorMsg = error.message;
-            const responseStatus = error instanceof HttpStatusError ? error.status : '无响应';
-
-            context.log.error(`请求异常: [${errorCode}] ${errorMsg} | HTTP: ${responseStatus} | path: ${url}`);
+            context.log.error(`请求异常: [${errorCode}] ${errorMsg} | path: ${url}`);
 
             if (isCertificateError(error) && !context.skipVerify(normalizedBaseUrl)) {
                 context.log.warn(`检测到证书验证错误: code: ${errorCode}, msg: ${errorMsg}, path: ${url}`);

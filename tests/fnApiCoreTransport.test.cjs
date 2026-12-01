@@ -48,7 +48,7 @@ test('a NAS that goes quiet longer than the timeout is reported as a failure, wh
     const quiet = await call('/v/api/v1/user/info/quiet');
     assert.equal(quiet.ok, false);
     assert.equal(quiet.failure.kind, 'failed');
-    assert.match(quiet.failure.message, /timeout/);
+    assert.match(quiet.failure.message, /超时/);
 
     assert.deepEqual(await call('/v/api/v1/subtitle/dl/slow', 'raw'), { ok: true, data: '1\n00:00:01,000 --> 00:00:02,000\n你好\n' });
 });

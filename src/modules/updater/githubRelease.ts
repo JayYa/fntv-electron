@@ -36,9 +36,10 @@ export function rateLimitResetAt(error: unknown, now: number = Date.now()): Date
     return null;
 }
 
-export function describeGitHubError(error: any): string {
+export function describeGitHubError(error: unknown): string {
     if (!(error instanceof GitHubHttpError)) {
-        return `${error?.code || 'NETWORK'} ${error?.message || ''}`.trim();
+        const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+        return `${code || 'NETWORK'} ${message || ''}`.trim();
     }
     const { headers } = error;
     return [
@@ -100,22 +101,26 @@ export function fetchLatestTagFromReleasePage(repository: GitHubRepository, user
         const request = net.request({ url: releasePageUrl(repository), redirect: 'manual' });
         const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
         let settled = false;
-        const settle = (read: () => string, abort: boolean) => {
+        const settle = (read: () => string) => {
             if (settled) return;
             settled = true;
             timeout.removeEventListener('abort', onTimeout);
-            if (abort) request.abort();
             try {
                 resolve(read());
             } catch (error) {
                 reject(error);
             }
         };
-        const onTimeout = () => settle(() => { throw timeout.reason; }, true);
+        const abortAndSettle = (read: () => string) => {
+            if (settled) return;
+            settle(read);
+            request.abort();
+        };
+        const onTimeout = () => abortAndSettle(() => { throw timeout.reason; });
         timeout.addEventListener('abort', onTimeout, { once: true });
 
         request.on('redirect', (_status: number, _method: string, redirectUrl: string) => {
-            settle(() => tagFromLocation(redirectUrl), true);
+            abortAndSettle(() => tagFromLocation(redirectUrl));
         });
         request.on('response', (response) => {
             response.on('data', () => {});
@@ -126,9 +131,9 @@ export function fetchLatestTagFromReleasePage(repository: GitHubRepository, user
                 }
                 const location = response.headers.location;
                 return tagFromLocation(String((Array.isArray(location) ? location[0] : location) || ''));
-            }, false);
+            });
         });
-        request.on('error', (error) => settle(() => { throw error; }, false));
+        request.on('error', (error) => settle(() => { throw error; }));
         request.setHeader('User-Agent', userAgent);
         request.end();
     });
