@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import axios, { AxiosResponse } from 'axios';
 import { dialog, shell, app } from 'electron';
 import * as preferences from '../fn_config/preferences';
 import * as log from '../logger';
@@ -7,8 +6,10 @@ import {
     assetDownloadUrl,
     describeGitHubError,
     expectedAssetName,
+    fetchGitHubJson,
     fetchLatestTagFromReleasePage,
     formatClock,
+    httpStatusOf,
     isRetryable,
     rateLimitResetAt,
     releasePageUrl
@@ -92,7 +93,7 @@ export class UpdateChecker {
             try {
                 return await this.checkForUpdatesWithRetry();
             } catch (error: any) {
-                if (error.response?.status === 404) {
+                if (httpStatusOf(error) === 404) {
                     log.info('更新源暂无 Release');
                     return { hasUpdate: false };
                 }
@@ -117,14 +118,7 @@ export class UpdateChecker {
         try {
             log.info(`检查更新: 当前版本 ${this.currentVersion}${retryCount > 0 ? ` (重试 ${retryCount}/${this.maxRetries})` : ''}`);
 
-            const response: AxiosResponse<GitHubRelease> = await axios.get(this.githubApiUrl, {
-                timeout: 10000,
-                headers: {
-                    'User-Agent': this.userAgent
-                }
-            });
-
-            const release = response.data;
+            const release = await fetchGitHubJson<GitHubRelease>(this.githubApiUrl, this.userAgent);
             const latestVersion = release.tag_name.replace(/^v/, '');
             const downloadUrl = this.getDownloadUrl(release.assets, latestVersion);
 
@@ -139,7 +133,7 @@ export class UpdateChecker {
                 htmlUrl: release.html_url
             };
         } catch (error: any) {
-            if (error.response?.status !== 404) {
+            if (httpStatusOf(error) !== 404) {
                 log.error(`检查更新失败 (尝试 ${retryCount + 1}/${this.maxRetries + 1}):`, describeGitHubError(error));
             }
 
@@ -182,7 +176,8 @@ export class UpdateChecker {
             return `GitHub 访问次数暂时用完，大约 ${formatClock(this.rateLimitedUntil as Date)} 之后可以重试。
 也可以打开下载页面查看最新版本。`;
         }
-        const reason = apiError?.response?.status ? `GitHub 返回 ${apiError.response.status}` : '无法连接 GitHub';
+        const status = httpStatusOf(apiError);
+        const reason = status ? `GitHub 返回 ${status}` : '无法连接 GitHub';
         return `检查更新失败：${reason}，请稍后重试，或打开下载页面查看最新版本。`;
     }
 

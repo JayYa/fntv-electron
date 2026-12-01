@@ -3,8 +3,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { useFakeElectron, useFakeModule } = require('./fakeElectron.cjs');
 const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
 const { createQuittingApp, requestQuit, startQuitCoordinator } = require('./fakeQuitApp.cjs');
-const axios = require('axios');
 
 const LATEST_RELEASE_URL = 'https://api.github.com/repos/JayYa/fntv-electron/releases/latest';
 const LATEST_RELEASE_PAGE = 'https://github.com/JayYa/fntv-electron/releases/latest';
@@ -81,6 +81,8 @@ function setupUpdateChecker(t, { respond, version = '2.6.2', config = { download
     fs.mkdirSync(paths.userData, { recursive: true });
     fs.writeFileSync(path.join(paths.userData, 'config.json'), JSON.stringify(config));
 
+    const requests = [];
+    const fetches = [];
     const dialogs = [];
     const opened = [];
     const events = [];
@@ -104,23 +106,30 @@ function setupUpdateChecker(t, { respond, version = '2.6.2', config = { download
         },
         safeStorage: {},
         powerMonitor: new EventEmitter(),
+        net: {
+            async fetch(url, init) {
+                if (init?.redirect === 'manual') throw new Error('Redirect was cancelled');
+                requests.push(url);
+                fetches.push({ url, init });
+                return toResponse(await respond(url, init));
+            },
+            request(options) {
+                return fakeClientRequest(options, (url, init) => {
+                    requests.push(url);
+                    fetches.push({ url, init });
+                    return respond(url, init);
+                });
+            },
+        },
     };
     const updater = new FakeAutoUpdater({ app: electronMock.app, events });
 
     useFakeElectron(t, electronMock);
     useFakeModule(t, 'electron-updater', { autoUpdater: updater });
 
-    const requests = [];
-    const originalGet = axios.get;
-    axios.get = async (url, requestConfig) => {
-        requests.push(url);
-        return respond(url, requestConfig);
-    };
-
     const { getInstance } = require('../../dest/modules/updater/updateChecker.js');
 
     t.after(() => {
-        axios.get = originalGet;
         fs.rmSync(testRoot, { recursive: true, force: true });
     });
 
@@ -129,7 +138,7 @@ function setupUpdateChecker(t, { respond, version = '2.6.2', config = { download
 
     return {
         checker: getInstance(), app: electronMock.app, powerMonitor: electronMock.powerMonitor,
-        events, dialogs, opened, requests, updater, logText,
+        events, dialogs, opened, requests, fetches, updater, logText,
     };
 }
 
@@ -151,18 +160,49 @@ function release(tagName, assetNames = []) {
     };
 }
 
+function toResponse({ status = 200, headers = {}, data = null }) {
+    const body = data === null || typeof data === 'string' ? data : JSON.stringify(data);
+    return new Response(status === 204 || status === 304 ? null : body, { status, headers });
+}
+
+function fakeClientRequest({ url, redirect = 'follow' }, respond) {
+    const request = new EventEmitter();
+    const headers = {};
+    request.setHeader = (name, value) => { headers[name] = value; };
+    request.abort = () => { request.emit('abort'); };
+    request.end = () => {
+        Promise.resolve()
+            .then(() => respond(url, { redirect, headers }))
+            .then(({ status = 200, headers: responseHeaders = {}, data = '' }) => {
+                const lower = Object.fromEntries(Object.entries(responseHeaders).map(([k, v]) => [k.toLowerCase(), v]));
+                if (redirect === 'manual' && status >= 300 && status < 400 && lower.location) {
+                    request.emit('redirect', status, 'GET', new URL(lower.location, url).href, lower);
+                    return;
+                }
+                const response = Readable.from([typeof data === 'string' ? data : JSON.stringify(data)]);
+                response.statusCode = status;
+                response.headers = lower;
+                request.emit('response', response);
+            }, (error) => request.emit('error', error));
+    };
+    return request;
+}
+
 function httpError(status, { headers = {}, data = { message: 'Not Found' } } = {}) {
-    return new axios.AxiosError(
-        `Request failed with status code ${status}`,
-        'ERR_BAD_REQUEST',
-        {},
-        {},
-        { status, headers, data },
-    );
+    return { status, headers, data };
+}
+
+function releasePageRedirect(tagName) {
+    return (init) => {
+        if (init?.redirect !== 'manual') {
+            return { status: 200, headers: {}, data: '<html></html>' };
+        }
+        return { status: 302, headers: { location: `https://github.com/JayYa/fntv-electron/releases/tag/${tagName}` }, data: '' };
+    };
 }
 
 function networkError() {
-    return new axios.AxiosError('connect ECONNREFUSED', 'ECONNREFUSED', {}, {});
+    return new Error('net::ERR_CONNECTION_REFUSED');
 }
 
 function simulateHost(t, platform, arch) {
@@ -214,5 +254,6 @@ module.exports = {
     release,
     httpError,
     networkError,
+    releasePageRedirect,
     simulateHost,
 };

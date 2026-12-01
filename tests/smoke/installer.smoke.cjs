@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { _electron: electron } = require('playwright-core');
 const { resolveTarget } = require('./targets.cjs');
-const { resolveLaunch } = require('./launch.cjs');
+const { resolveLaunch, UNREACHABLE_PROXY_ARGS } = require('./launch.cjs');
 const { delay, killProcessTree, poll, readProxyPort, readText, requestPlayVideo, waitProxyStopped } = require('./probes.cjs');
 
 const root = path.resolve(__dirname, '..', '..');
@@ -55,7 +55,7 @@ describe(`${appDir ? 'unpackaged' : 'installer'} smoke test (${target.id})`, () 
                 executablePath: installation.executablePath,
                 cwd: home,
                 env: { ...process.env, ...target.environment(home), ...installation.env },
-                args: [...isolation.args, ...(installation.args || [])],
+                args: [...UNREACHABLE_PROXY_ARGS, ...isolation.args, ...(installation.args || [])],
                 timeout: 60000,
             });
         } catch (error) {
