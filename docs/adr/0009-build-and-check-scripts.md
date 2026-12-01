@@ -12,6 +12,11 @@ status: accepted
 
 `target` 写死为 `chrome<主版本>`，等于依赖里 Electron 内置 Chrome 的主版本。不在构建时从 Electron 推导：electron 42 起二进制在第一次 `require('electron')` 时才下载，构建会因此依赖网络。升级 Electron 后 `tests/preloadBundle.test.cjs` 用 `ELECTRON_RUN_AS_NODE` 运行已安装的 Electron 取 `process.versions.chrome`，不一致时失败并给出新值。测试不读脚本源码，也不让脚本导出 `options`：用 `useFakeModule` 换掉 `esbuild` 后加载脚本，看它交给 `esbuild.build` 的 `target`。
 
+## 安装包内容（`package.json` 的 `build`）
+
+- `electronLanguages` 只留 `zh-CN`、`zh-TW`、`en-US`。客户端不设 `--lang`，Chromium 的语言跟随系统；系统语言的语言包被删掉时退回 `en-US`，网页端拿到的 `navigator.language` 和 `Accept-Language` 也跟着变成英文。留 `zh-TW`（约 1 MB）是为了繁体中文系统的用户不变成英文，`en-US` 是退回时用的，两者都不能删。Windows 上装好后少约 48 MiB，安装包少约 8.5 MiB（2026-12-01，3.6.0）。
+- `files` 只列运行时加载的图标（平台行为表里的窗口图标、托盘图标及其 `@2x`，加上托盘的兜底 `icon.png`），不收整个 `build/`：`icon.iconset`、`icon.icns`、签名配置和说明文档只给 electron-builder 打包时用，它直接从仓库的 `build/` 读。`tests/platform.test.cjs` 核对两边一致。
+
 ## `check.cjs`（`pnpm run check`）
 
 改完代码后的验证入口，本地和 CI（`ci.yml`）跑同一条命令：文件大小检查、lint、knip、测试依次运行，一步失败也接着跑后面的，最后汇总，有一步失败就以 1 退出。

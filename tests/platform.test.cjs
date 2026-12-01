@@ -321,3 +321,27 @@ test('macOS and Linux find no mpv when none of the known locations exist, and ne
     assert.equal(mpvProgram('darwin', undefined, bundledMpv, existing(bundledMpv, '/usr/bin/mpv')), undefined);
     assert.equal(mpvProgram('linux', undefined, bundledMpv, existing(bundledMpv, '/opt/homebrew/bin/mpv')), undefined);
 });
+
+test('the package ships every icon the window and tray load and no other build resource', () => {
+    const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const shipped = build.files.filter((entry) => entry.startsWith('build/'));
+    const needed = new Set(['icon.png']);
+    for (const platform of ['win32', 'darwin', 'linux']) {
+        const behavior = platformBehavior(platform);
+        needed.add(behavior.windowIcon);
+        needed.add(behavior.tray.icon.file);
+        if (behavior.tray.icon.template) {
+            needed.add(behavior.tray.icon.file.replace(/\.png$/, '@2x.png'));
+        }
+    }
+    assert.deepEqual([...shipped].sort(), [...needed].map((file) => `build/${file}`).sort());
+    assert.ok(!build.files.includes('build'));
+    for (const entry of shipped) {
+        assert.ok(fs.existsSync(path.join(__dirname, '..', entry)), entry);
+    }
+});
+
+test('the package keeps the Chinese locales and the en-US fallback', () => {
+    const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.deepEqual(build.electronLanguages, ['zh-CN', 'zh-TW', 'en-US']);
+});
