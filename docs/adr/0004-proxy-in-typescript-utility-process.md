@@ -12,6 +12,8 @@ Proxy 原来是单独打包的 Go 可执行文件，构建要装 Go 工具链、
 
 子进程（`child.ts`）只转发 `parentPort` 的消息、回报启动结果和日志。监听失败时它报 `startFailed`（带错误码），由主进程结束这个进程。播放会话只在创建它的那个 Proxy 子进程里有效，所以开播放会话时由 Proxy module 用该进程的端口拼好播放地址再交给调用方，端口不出 `src/main/common/proxy.ts`（`openPlaybackSession`）。
 
+主窗口不等 Proxy 就绪：子进程加载模块要几百毫秒，开播放会话时由 Proxy module 自己等就绪，`main.ts` 只发起启动（#397）。子进程发出就绪消息后才读 CA 证书库（约 40 毫秒），用到时已经读好，不挡在就绪前面。
+
 端口仍固定为 `127.0.0.1:22345`，因为 MPV 归档里的 `smart_skip` 插件把这个地址写死了。
 
 ## Considered Options

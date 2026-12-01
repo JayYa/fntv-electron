@@ -126,7 +126,7 @@ export async function handlePlayVideo(
         deps.log.info(`启用云存储直连: type=${directLink.cloudType}`);
         if (directLink.cloudType === CLOUD_TYPE_QUARK) {
             deps.log.info(`开始转发 | 模式: 夸克分片 | itemGuid: ${itemGuid}`);
-            await forwardQuark(req, res, cloudDirectTarget(directLink, deps.ca), directLink.url, {
+            await forwardQuark(req, res, cloudDirectTarget(directLink, deps.trustedCa()), directLink.url, {
                 metaCache: deps.quarkMetaCache,
                 idleTimeoutMs: deps.quarkIdleTimeoutMs,
                 log: deps.log,
@@ -134,8 +134,8 @@ export async function handlePlayVideo(
             return;
         }
         deps.log.info(`开始转发 | 模式: 透明转发 | itemGuid: ${itemGuid}`);
-        if (directLink.cloudType === CLOUD_TYPE_115) await forward115(req, res, cloudDirectTarget(directLink, deps.ca), deps.limiter115, deps.log);
-        else await forward(req, res, cloudDirectTarget(directLink, deps.ca), deps.log);
+        if (directLink.cloudType === CLOUD_TYPE_115) await forward115(req, res, cloudDirectTarget(directLink, deps.trustedCa()), deps.limiter115, deps.log);
+        else await forward(req, res, cloudDirectTarget(directLink, deps.trustedCa()), deps.log);
         return;
     }
 
@@ -147,6 +147,6 @@ export async function handlePlayVideo(
             cookie: composeCookieHeader(session.accessCookie),
         },
         skipVerify: session.skipVerify,
-        ca: deps.ca,
+        ca: deps.trustedCa(),
     }, deps.log);
 }

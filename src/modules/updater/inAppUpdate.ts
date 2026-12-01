@@ -1,5 +1,5 @@
 import { app, dialog, shell } from 'electron';
-import { autoUpdater, ProgressInfo } from 'electron-updater';
+import type { AppUpdater, ProgressInfo } from 'electron-updater';
 import * as log from '../logger';
 import { isPlaying, stopPlaybackAndWait } from '../playback/playbackState';
 import { provideInstallOnQuit, quitForInstall, type ShutdownSignal } from '../quit/quitCoordinator';
@@ -22,6 +22,10 @@ type ProgressListener = (percent: number | null) => void;
 export interface DownloadProgress {
     percent(): number | null;
     onChange(listener: ProgressListener): void;
+}
+
+function loadAutoUpdater(): AppUpdater {
+    return (require('electron-updater') as typeof import('electron-updater')).autoUpdater;
 }
 
 function errorMessage(error: any): unknown {
@@ -72,21 +76,22 @@ export class InAppUpdate implements DownloadProgress {
         this.bindUpdaterEvents();
         this.phase = 'downloading';
         this.setPercent(0);
+        const updater = loadAutoUpdater();
         try {
             const url = this.options.feedUrl();
             log.info(`应用内更新：从 ${url} 下载`);
-            autoUpdater.autoDownload = false;
-            autoUpdater.autoInstallOnAppQuit = true;
-            autoUpdater.disableDifferentialDownload = false;
-            autoUpdater.setFeedURL({ provider: 'generic', url });
+            updater.autoDownload = false;
+            updater.autoInstallOnAppQuit = true;
+            updater.disableDifferentialDownload = false;
+            updater.setFeedURL({ provider: 'generic', url });
 
-            const result = await autoUpdater.checkForUpdates();
+            const result = await updater.checkForUpdates();
             if (!result?.isUpdateAvailable) {
                 throw new Error('更新源上没有比当前版本新的安装包');
             }
-            await autoUpdater.downloadUpdate();
+            await updater.downloadUpdate();
         } catch (error: any) {
-            autoUpdater.autoInstallOnAppQuit = false;
+            updater.autoInstallOnAppQuit = false;
             this.phase = 'idle';
             this.setPercent(null);
             log.error('应用内更新下载失败:', errorMessage(error));
@@ -94,7 +99,7 @@ export class InAppUpdate implements DownloadProgress {
             return;
         }
 
-        autoUpdater.autoInstallOnAppQuit = false;
+        updater.autoInstallOnAppQuit = false;
         this.phase = 'downloaded';
         this.setPercent(null);
         log.info('应用内更新下载完成');
@@ -117,15 +122,15 @@ export class InAppUpdate implements DownloadProgress {
         } else if (result.response === 0) {
             log.info('应用内更新：立即重启安装');
             this.phase = 'installing';
-            autoUpdater.autoInstallOnAppQuit = false;
+            loadAutoUpdater().autoInstallOnAppQuit = false;
             await stopPlaybackBeforeInstall();
             quitForInstall(() => {
-                autoUpdater.quitAndInstall(true, true);
+                loadAutoUpdater().quitAndInstall(true, true);
                 return this.isInstalling();
             });
         } else {
             log.info('应用内更新：退出时安装');
-            autoUpdater.autoInstallOnAppQuit = true;
+            loadAutoUpdater().autoInstallOnAppQuit = true;
             this.phase = 'awaitingQuit';
             provideInstallOnQuit({
                 pending: () => this.phase === 'awaitingQuit',
@@ -141,14 +146,15 @@ export class InAppUpdate implements DownloadProgress {
 
     private installOnQuit(): void {
         this.phase = 'installingOnQuit';
+        const updater = loadAutoUpdater();
         log.info('应用内更新：客户端退出，开始安装');
-        autoUpdater.autoInstallOnAppQuit = false;
-        autoUpdater.quitAndInstall(true, false);
+        updater.autoInstallOnAppQuit = false;
+        updater.quitAndInstall(true, false);
     }
 
     private abandonInstallOnQuit(signal: ShutdownSignal): void {
         if (this.phase !== 'awaitingQuit') return;
-        autoUpdater.autoInstallOnAppQuit = false;
+        loadAutoUpdater().autoInstallOnAppQuit = false;
         this.phase = 'downloaded';
         log.info(`应用内更新：收到系统关机、重启或注销信号（${signal}），放弃这次退出时安装，下次检查到更新时再装`);
     }
@@ -156,17 +162,18 @@ export class InAppUpdate implements DownloadProgress {
     private bindUpdaterEvents(): void {
         if (this.updaterEventsBound) return;
         this.updaterEventsBound = true;
+        const updater = loadAutoUpdater();
 
-        autoUpdater.logger = log;
-        autoUpdater.on('download-progress', (progress: ProgressInfo) => {
+        updater.logger = log;
+        updater.on('download-progress', (progress: ProgressInfo) => {
             if (this.phase === 'downloading') {
                 this.setPercent(Math.floor(progress.percent));
             }
         });
-        autoUpdater.on('appimage-filename-updated', (newPath: string) => {
+        updater.on('appimage-filename-updated', (newPath: string) => {
             log.info(`应用内更新：AppImage 换了文件名，新文件是 ${newPath}`);
         });
-        autoUpdater.on('error', (error: Error) => {
+        updater.on('error', (error: Error) => {
             if (this.phase !== 'installing' && this.phase !== 'installingOnQuit') return;
             log.error('应用内更新安装失败:', errorMessage(error));
             const quitAfterwards = this.phase === 'installingOnQuit';

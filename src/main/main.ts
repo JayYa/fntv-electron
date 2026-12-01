@@ -36,7 +36,6 @@ async function startProxy(): Promise<void> {
         const message = error instanceof Error ? error.message : String(error);
         log.error('启动 Proxy 失败:', message);
         await showErrorAndQuit('启动失败', `飞牛影视的播放服务（Proxy）无法启动。\n\n错误详情: ${message}\n\n请查看应用日志获取更多信息。`);
-        throw error;
     }
 }
 
@@ -55,7 +54,7 @@ if (!gotTheLock) {
 
             webUiSession.acceptConfirmedCertificates();
 
-            await startProxy();
+            startProxy().catch((error: unknown) => log.error('启动 Proxy 失败后退出应用出错:', error));
 
             mainWindow.start({ showBalloon: showTrayBalloon, downloadProgress: getUpdateChecker().downloadProgress });
             onPlaybackEnded(() => mainWindow.refreshWebUi());
