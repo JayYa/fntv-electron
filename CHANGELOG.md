@@ -1,5 +1,16 @@
 # 更新日志
 
+## [3.6.1](https://github.com/JayYa/fntv-electron/compare/v3.6.0...v3.6.1) (2026-12-02)
+
+
+### 性能优化
+
+* 启动：启动更快，安装包更小 ([#403](https://github.com/JayYa/fntv-electron/issues/403)) ([a9d2dfa](https://github.com/JayYa/fntv-electron/commit/a9d2dfa4b5fabd681269db8b0acbe2298250ec44))
+* 安装：安装包更小，安装后少占约 50 MB 磁盘 ([#404](https://github.com/JayYa/fntv-electron/issues/404)) ([2be2528](https://github.com/JayYa/fntv-electron/commit/2be2528b4600d0cd1a282236b81ccfa2bc36d175))
+* 播放：优化播放启动效率 ([#390](https://github.com/JayYa/fntv-electron/issues/390)) ([9d02699](https://github.com/JayYa/fntv-electron/commit/9d02699f3d793e19a0dd503ca94268f8c4664c8e))
+* 播放：网盘直链播放时，跳转和分片切换更快 ([#395](https://github.com/JayYa/fntv-electron/issues/395)) ([9c715df](https://github.com/JayYa/fntv-electron/commit/9c715dfce1a639e02f43398b54369537193d9bb9))
+* 窗口：启动时主窗口更早出现 ([#397](https://github.com/JayYa/fntv-electron/issues/397)) ([216fb8b](https://github.com/JayYa/fntv-electron/commit/216fb8b2c6ccfc31f092b4d75166b4163f197505))
+
 ## [3.6.0](https://github.com/JayYa/fntv-electron/compare/v3.5.0...v3.6.0) (2026-11-29)
 
 
