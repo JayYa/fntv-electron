@@ -38,4 +38,4 @@
 
 - 配置类改动用 `git grep` 做静态验收，结果只能剩下有意保留的内容。能写成断言的放进 `tests/standards.test.cjs`。
 - 工作流改动要有真实运行记录作为证据，只读 YAML 不算验证。
-- 核对 workflow 产物（安装包、更新元数据）用 CI 运行链接和对应步骤的日志作证据，不靠本地下载 artifact。排查失败时下载截图和日志不受此限（`CLAUDE.md` 的 CI failures）。
+- 核对 workflow 产物（安装包、更新元数据）用 CI 运行链接和对应步骤的日志作证据，不靠本地下载 artifact。排查失败时下载截图和日志不受此限（`AGENTS.md` 的 CI failures）。

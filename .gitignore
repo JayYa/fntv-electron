@@ -13,7 +13,7 @@ play_video.py
 *.exe
 .idea
 .vscode
-# Agent skill config (see CLAUDE.md): docs/ is ignored above, re-include just this subtree
+# Agent skill config (see AGENTS.md): docs/ is ignored above, re-include just this subtree
 !docs/
 docs/*
 !docs/agents/
@@ -21,4 +21,3 @@ docs/*
 !docs/external-runtime.md
 !docs/mpv-archive-contract.md
 smoke-artifacts
-.claude/worktrees
