@@ -64,6 +64,7 @@ async function setupLogin(t, {
 
         loadURL(url) {
             this.loaded.push(url);
+            this.emit('loadURL', url);
             return Promise.resolve();
         }
 
