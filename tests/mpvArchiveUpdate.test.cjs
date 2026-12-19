@@ -6,7 +6,7 @@ const path = require('node:path');
 const { posixPath, root, runStep, workflow } = require('./helpers/workflowSteps.cjs');
 const { lines, stub, tempDir } = require('./helpers/ciCache.cjs');
 const { assertArchivePinsConsistent, pinnedArchive, PIN_FILES } = require('./helpers/mpvArchivePins.cjs');
-const { archiveFromRelease, isNewerTag, run } = require('../scripts/update-mpv-archive.cjs');
+const { archiveFromRelease, isNewerTag, pinArchive, run } = require('../scripts/update-mpv-archive.cjs');
 
 const NEW_TAG = 'fntv-mpv-v20261201_093000';
 const NEW_ASSET = 'mpv-package-20261201_013012.zip';
@@ -16,12 +16,17 @@ function release(tag = NEW_TAG, assets = [{ name: NEW_ASSET, digest: `sha256:${N
     return { tag_name: tag, assets: [{ name: 'notes.txt', digest: `sha256:${'0'.repeat(64)}` }, ...assets] };
 }
 
-function copyRepo(t) {
+function copyRepoWithFixedPin(t) {
     const dir = tempDir(t, 'fntv-mpv-update-');
     for (const file of PIN_FILES) {
         fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
         fs.copyFileSync(path.join(root, file), path.join(dir, file));
     }
+    pinArchive(dir, {
+        tag: 'fntv-mpv-v20261121_193330',
+        asset: 'mpv-package-20261121_193330.zip',
+        sha256: 'cd'.repeat(32),
+    });
     return dir;
 }
 
@@ -46,8 +51,9 @@ async function runIn(dir, args, rel) {
 }
 
 test('a newer release is pinned in mpv-archive.json, README and docs, and the pins stay consistent', async t => {
-    const dir = copyRepo(t);
-    const before = pinnedArchive(root);
+    const dir = copyRepoWithFixedPin(t);
+    const before = pinnedArchive(dir);
+    const beforeJson = snapshot(dir)[0];
     const { result, requests, outputs } = await runIn(dir, [], release());
 
     assert.equal(result.updated, true);
@@ -62,13 +68,13 @@ test('a newer release is pinned in mpv-archive.json, README and docs, and the pi
 
     assert.ok(PIN_FILES.every(file => !file.startsWith('.github/workflows/')), PIN_FILES.join(', '));
     const lineDiff = (a, b) => a.split('\n').filter((line, i) => line !== b.split('\n')[i]);
-    assert.equal(lineDiff(fs.readFileSync(path.join(root, PIN_FILES[0]), 'utf8'), snapshot(dir)[0]).length, 3);
+    assert.equal(lineDiff(beforeJson, snapshot(dir)[0]).length, 3);
 });
 
 test('the latest release is ignored unless its tag is newer than the pinned one', async t => {
-    const dir = copyRepo(t);
+    const dir = copyRepoWithFixedPin(t);
     const before = snapshot(dir);
-    const pinned = pinnedArchive(root);
+    const pinned = pinnedArchive(dir);
     for (const rel of [
         release(pinned.tag, [{ name: pinned.asset, digest: `sha256:${pinned.sha256}` }]),
         release('fntv-mpv-v20250101_000000'),
@@ -81,7 +87,7 @@ test('the latest release is ignored unless its tag is newer than the pinned one'
 });
 
 test('--tag pins the requested release even when it is older', async t => {
-    const dir = copyRepo(t);
+    const dir = copyRepoWithFixedPin(t);
     const old = 'fntv-mpv-v20251001_120000';
     const { result, requests } = await runIn(dir, ['--tag', old], release(old));
     assert.equal(result.updated, true);
@@ -103,7 +109,7 @@ test('a release without exactly one zip asset with a sha256 digest is rejected',
 });
 
 test('a failed update leaves all three files untouched', async t => {
-    const dir = copyRepo(t);
+    const dir = copyRepoWithFixedPin(t);
     const runtimeDoc = path.join(dir, PIN_FILES[2]);
     fs.writeFileSync(runtimeDoc, '没有 tag');
     const before = snapshot(dir);
