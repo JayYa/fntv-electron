@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const { setupLogin, sysConfig } = require('./helpers/fnIdLogin.cjs');
 
 const loginCookie = () => ({ type: 'XHR', url: '/sac/rpcproxy/v1/new-user-guide/status', cookie: 'fnos-token=abc; other=x=y' });
@@ -56,7 +57,10 @@ test('the OAuth configuration the client requests itself forwards the cookies an
     login.navigate('will-navigate', `${nas}/v`);
     await login.finishLoad(`${nas}/v`);
 
-    await login.bridge(loginCookie());
+    await Promise.all([
+        once(oauthWindow, 'loadURL', { signal: AbortSignal.timeout(5000) }),
+        login.bridge(loginCookie()),
+    ]);
 
     assert.ok(login.nasRequests().some((request) => request.url.includes('/v/api/v1/sys/config')));
     assert.ok(login.cookieSets.some((cookie) => cookie.name === 'fnos-token' && cookie.domain === '[::1]'));
