@@ -1,5 +1,13 @@
 # 更新日志
 
+## [3.6.2](https://github.com/JayYa/fntv-electron/compare/v3.6.1...v3.6.2) (2026-12-19)
+
+
+### 问题修复
+
+* 更新 Electron 至 45.7.0 ([#406](https://github.com/JayYa/fntv-electron/issues/406)) ([39f21c0](https://github.com/JayYa/fntv-electron/commit/39f21c09f4630cf35f54b79dd69473e31f6cf727))
+* 附带的 MPV 和插件更新到 fntv-mpv-v20261219_143821 ([#409](https://github.com/JayYa/fntv-electron/issues/409)) ([29bef8e](https://github.com/JayYa/fntv-electron/commit/29bef8e886acddf718e449c80b2667be878736fa))
+
 ## [3.6.1](https://github.com/JayYa/fntv-electron/compare/v3.6.0...v3.6.1) (2026-12-02)
 
 
