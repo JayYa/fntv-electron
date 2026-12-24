@@ -83,7 +83,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
           package-manager-cache: false
 
       # 测试只用 playwright-core 启动已打包的客户端，不需要 Electron 自带的二进制，也不下载浏览器。
