@@ -33,7 +33,7 @@ test('ci.yml also runs on pushes to main, and the file size check only on pull r
     assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push']);
     assert.deepEqual(ci.on.push, { branches: ['main'] });
     assert.equal(ci.on.pull_request, null);
-    const run = ci.jobs.test.steps.find(step => step.name === 'Run checks');
+    const run = ci.jobs.test.steps.find(step => step.name === 'Run checks and launch unpackaged app');
     assert.match(run.env.FILE_SIZE, /github\.event_name == 'pull_request'/);
     assert.equal(ci.jobs.test.if, undefined);
 });

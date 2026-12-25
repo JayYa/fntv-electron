@@ -45,7 +45,7 @@ function runElectronDownload(t, failures) {
 test('ci.yml and build.yml install dependencies through the shared action', () => {
     const ci = workflow('ci.yml').jobs.test.steps;
     const build = workflow('build.yml').jobs.build.steps;
-    for (const [name, steps, before] of [['ci.yml', ci, 'Run checks'], ['build.yml', build, 'Build application']]) {
+    for (const [name, steps, before] of [['ci.yml', ci, 'Compile TypeScript'], ['build.yml', build, 'Build application']]) {
         const install = steps.filter(step => step.uses === INSTALL);
         assert.equal(install.length, 1, `${name} must install through ${INSTALL}`);
         assert.ok(install[0]['timeout-minutes'] > 0, `${name}: install has no timeout`);
