@@ -183,7 +183,7 @@ function runChecks(t, fileSize) {
 
 test('ci.yml runs pnpm run check, with the file size check only on the Linux cell of a pull request', t => {
     const job = workflow('ci.yml').jobs.test;
-    assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+    assert.equal(job.strategy.matrix.os, '${{ fromJSON(needs.changes.outputs.os-matrix) }}');
     for (const script of ['lint', 'knip', 'test']) {
         assert.ok(!job.steps.some(step => new RegExp(`pnpm (run )?${script}\\b`).test(step.run ?? '')), `ci.yml runs ${script} outside pnpm run check`);
     }

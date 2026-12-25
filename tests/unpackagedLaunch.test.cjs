@@ -22,7 +22,7 @@ function steps() {
 
 test('every ci.yml cell launches the unpackaged app after pnpm run check, with xvfb only on Linux', () => {
     const { job, index, checks, fonts, launch } = steps();
-    assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+    assert.equal(job.strategy.matrix.os, '${{ fromJSON(needs.changes.outputs.os-matrix) }}');
     assert.ok(index(checks) < index(fonts) && index(fonts) < index(launch));
     assert.equal(launch.if, undefined);
     assert.equal(launch['timeout-minutes'], 4);
