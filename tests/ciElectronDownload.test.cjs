@@ -15,6 +15,7 @@ function installSteps() {
         pnpm: install.steps.find(step => step.name === 'Install dependencies'),
         keys: install.steps.find(step => step.id === 'keys'),
         cache: install.steps.find(step => step.id === 'electron-cache'),
+        save: install.steps.find(step => step.name === 'Save Electron download cache'),
         download: install.steps.find(step => step.name === 'Download Electron binary'),
     };
 }
@@ -88,18 +89,24 @@ test('the install action downloads Electron after installing dependencies', () =
     assert.ok(install.steps.every(step => step['timeout-minutes'] === undefined));
 });
 
-test('the Electron download is cached per Electron version and runner architecture', () => {
-    const { install, keys, cache, download } = installSteps();
-    assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
+test('the Electron download is cached per Electron version and runner architecture, saving only on main', () => {
+    const { install, keys, cache, save, download } = installSteps();
+    assert.match(cache.uses, /^actions\/cache\/restore@[0-9a-f]{40}$/);
     assert.equal(cache['continue-on-error'], true);
-    assert.ok(!install.steps.some(step => /^actions\/cache\/(restore|save)@/.test(step.uses ?? '')), 'use one actions/cache step');
+    assert.match(save.uses, /^actions\/cache\/save@[0-9a-f]{40}$/);
+    assert.equal(save['continue-on-error'], true);
+    assert.equal(save.if, "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.electron-cache.outputs.cache-hit != 'true'");
     assert.ok(install.steps.indexOf(keys) < install.steps.indexOf(cache));
     assert.ok(install.steps.indexOf(cache) < install.steps.indexOf(download), 'Electron cache must be restored before the download');
+    assert.ok(install.steps.indexOf(download) < install.steps.indexOf(save), 'Electron cache must be saved after the download');
     assert.equal(keys.run, 'node scripts/ci-download-cache.cjs keys');
     assert.equal(cache.with.key, '${{ steps.keys.outputs.electron-key }}');
-    const paths = cache.with.path.trim().split('\n');
-    for (const dir of ['~/.cache/electron', '~/Library/Caches/electron', '~/AppData/Local/electron/Cache']) {
-        assert.ok(paths.includes(dir), `${dir} is not cached`);
+    assert.equal(save.with.key, '${{ steps.electron-cache.outputs.cache-primary-key }}');
+    for (const step of [cache, save]) {
+        const paths = step.with.path.trim().split('\n');
+        for (const dir of ['~/.cache/electron', '~/Library/Caches/electron', '~/AppData/Local/electron/Cache']) {
+            assert.ok(paths.includes(dir), `${dir} is not cached`);
+        }
     }
     assert.deepEqual(Object.keys(install.outputs), ['electron-version']);
 });
