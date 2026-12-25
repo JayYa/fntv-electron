@@ -37,8 +37,11 @@ jobs:
           fetch-depth: 2
 
       # 不写 version：版本来自 package.json 的 packageManager。放在 setup-node 前面，cache: pnpm 要用到 pnpm。
+      # standalone: true 直接下载独立二进制，跳过 Windows 上 15-25s 的 npm self-installer 和二次切换。
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
