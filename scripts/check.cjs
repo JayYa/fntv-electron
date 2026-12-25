@@ -8,20 +8,36 @@ const LOG_FILE = path.join(__dirname, '..', 'check.log');
 const DETAIL_LINES = 60;
 
 function parseArgs(args) {
-    if (args.length === 0) return { base: DEFAULT_BASE };
-    if (args.length === 1 && args[0] === '--no-file-size') return { base: null };
-    if (args.length === 2 && args[0] === '--base' && args[1]) return { base: args[1] };
-    throw new Error('用法：check.cjs [--base <ref> | --no-file-size]');
+    let base = DEFAULT_BASE;
+    let baseSet = false;
+    let skipCompile = false;
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === '--no-file-size' && !baseSet) {
+            base = null;
+            baseSet = true;
+        } else if (arg === '--base' && !baseSet && args[i + 1]) {
+            base = args[++i];
+            baseSet = true;
+        } else if (arg === '--skip-compile' && !skipCompile) {
+            skipCompile = true;
+        } else {
+            throw new Error('用法：check.cjs [--base <ref> | --no-file-size] [--skip-compile]');
+        }
+    }
+    return { base, skipCompile };
 }
 
-function stepsFor({ base }) {
+function stepsFor({ base, skipCompile = false }) {
     return [
         base === null
             ? { name: 'file-size', skipped: '--no-file-size' }
             : { name: 'file-size', file: process.execPath, args: ['scripts/check-file-size.cjs', '--base', base] },
         { name: 'lint', file: 'pnpm', args: ['run', 'lint'] },
         { name: 'knip', file: 'pnpm', args: ['run', 'knip'] },
-        { name: 'test', file: 'pnpm', args: ['test'] },
+        skipCompile
+            ? { name: 'test', file: process.execPath, args: ['--test', '--test-timeout=30000', 'tests/*.test.cjs'] }
+            : { name: 'test', file: 'pnpm', args: ['test'] },
     ];
 }
 

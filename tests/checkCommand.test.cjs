@@ -174,14 +174,16 @@ function runChecks(t, fileSize) {
     fs.mkdirSync(bin);
     fs.writeFileSync(calls, '');
     stub(bin, 'pnpm', calls, 'exit 0');
-    const result = runStep(t, workflow('ci.yml').jobs.test, step => step.name === 'Run checks', {
+    stub(bin, 'node', calls, 'exit 0');
+    const result = runStep(t, workflow('ci.yml').jobs.test, step => step.name === 'Run checks and launch unpackaged app', {
         PATH: `${posixPath(bin)}:/usr/bin:${process.env.PATH}`,
         FILE_SIZE: fileSize,
+        RUNNER_OS: 'Windows',
     });
     return { result, calls: lines(calls) };
 }
 
-test('ci.yml runs pnpm run check, with the file size check only on the Linux cell of a pull request', t => {
+test('ci.yml runs pnpm run check --skip-compile in parallel with unpackaged launch, with file size only on Linux PRs', t => {
     const job = workflow('ci.yml').jobs.test;
     assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
     for (const script of ['lint', 'knip', 'test']) {
@@ -190,13 +192,16 @@ test('ci.yml runs pnpm run check, with the file size check only on the Linux cel
     assert.equal(workflow('ci.yml').jobs['file-size'], undefined, 'the file size check is part of pnpm run check');
     const checkout = job.steps.find(step => /^actions\/checkout@/.test(step.uses ?? ''));
     assert.equal(checkout.with['fetch-depth'], 2);
-    const run = job.steps.find(step => step.name === 'Run checks');
+    const run = job.steps.find(step => step.name === 'Run checks and launch unpackaged app');
     assert.equal(run.env.FILE_SIZE, "${{ matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' }}");
 
-    for (const [fileSize, expected] of [['true', 'run check --base HEAD^1'], ['false', 'run check --no-file-size']]) {
+    for (const [fileSize, expected] of [
+        ['true', ['run check --base HEAD^1 --skip-compile', 'scripts/smoke-unpackaged.cjs']],
+        ['false', ['run check --no-file-size --skip-compile', 'scripts/smoke-unpackaged.cjs']],
+    ]) {
         const { result, calls } = runChecks(t, fileSize);
         assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.deepEqual(calls, [expected]);
+        assert.deepEqual(calls.sort(), expected.sort());
     }
 });
 
