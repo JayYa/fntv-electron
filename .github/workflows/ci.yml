@@ -20,15 +20,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 仅修改文档（docs/**、*.md、LICENSE、.gitignore）的 PR 只跑 ubuntu-latest（保留 file-size、lint 和
+  # standards.test.cjs 校验），跳过 Windows 和 macOS 矩阵以节省跨平台 runner 时长和费用。
+  # push 到 main 以及 diff 异常时默认 fail-open，跑满全部 3 个平台。
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os-matrix: ${{ steps.detect.outputs.os-matrix }}
+    steps:
+      - name: Checkout git metadata
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Select OS matrix
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          FULL='["ubuntu-latest","windows-latest","macos-latest"]'
+          DOCS_ONLY='["ubuntu-latest"]'
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "os-matrix=$FULL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! files="$(git diff --name-only HEAD^1 HEAD 2>/dev/null)" || [ -z "$files" ]; then
+            echo "os-matrix=$FULL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$files" | grep -Ev '^(docs/|.*\.md$|LICENSE$|\.gitignore$)' > /dev/null; then
+            echo "os-matrix=$FULL" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docs-only PR detected; skipping Windows and macOS runners."
+            echo "os-matrix=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     # 维护者只有 Windows 电脑，macOS 和 Linux 的问题靠 CI 暴露。fail-fast 关掉，一个平台失败时其它平台照样跑完。
     name: Test (${{ matrix.os }})
+    needs: [changes]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.os-matrix) }}
     steps:
       # PR 上检出的是合并提交，第一个父提交是 base，fetch-depth: 2 才拿得到它（Run checks 的文件大小检查）。
       - name: Checkout code
@@ -106,7 +148,7 @@ jobs:
   # 任何一个失败或取消就失败。always() 让它在前面失败时也运行，否则会被跳过，跳过在分支保护里算通过。
   check:
     name: Check
-    needs: [test]
+    needs: [changes, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
