@@ -10,7 +10,7 @@ status: accepted
 
 `tests/smoke/targets.cjs` 是冒烟测试目标平台的唯一来源。新增平台或架构时在这里加一项，并同步 workflow 里的三处，漏改任何一处 `tests/releaseGate.test.cjs` 都会失败：
 
-- `build-and-smoke.yml` 的 `select-targets`：平台的构建机器和冒烟目标；
+- `build-and-smoke.yml` 的 `build-and-smoke`：平台的原生构建与冒烟目标矩阵；
 - `release.yml` 的 `Select platforms`、`workflow_dispatch` 选项，以及 `publish` 的 `Check release assets` 安装包名；
 - `smoke-test.yml` 的平台列表和 `workflow_dispatch` 选项。
 
