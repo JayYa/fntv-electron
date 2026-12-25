@@ -17,9 +17,18 @@ function runStepOutputs(t, job, stepId, env) {
     return result.outputs;
 }
 
-function smokeTargetsOf(t, platform) {
-    const outputs = runStepOutputs(t, workflow('build-and-smoke.yml').jobs['select-targets'], 'targets', { PLATFORM: platform });
-    return JSON.parse(outputs['smoke-matrix']).include.map(entry => entry.target);
+function matrixEntriesOf(platform) {
+    const expr = workflow('build-and-smoke.yml').jobs['build-and-smoke'].strategy.matrix.include;
+    const branches = {
+        linux: expr.match(/inputs\.platform == 'linux' && '(\[.*?\])'/)[1],
+        macos: expr.match(/inputs\.platform == 'macos' && '(\[.*?\])'/)[1],
+        windows: expr.match(/\|\| '(\[.*?\])'\)/)[1],
+    };
+    return JSON.parse(branches[platform]);
+}
+
+function smokeTargetsOf(_t, platform) {
+    return matrixEntriesOf(platform).map(entry => entry.target);
 }
 
 function smokeJobsOf(release) {
@@ -64,14 +73,11 @@ test('a release is smoke tested on all five targets', t => {
     assert.equal(Object.keys(TARGETS).length, 5);
 });
 
-test('macOS installers are smoke tested natively: darwin-x64 on an Intel runner, without Rosetta', t => {
-    const job = workflow('build-and-smoke.yml').jobs['select-targets'];
-    const outputs = runStepOutputs(t, job, 'targets', { PLATFORM: 'macos' });
-    assert.equal(outputs['build-os'], 'macos-latest');
-    const runners = Object.fromEntries(JSON.parse(outputs['smoke-matrix']).include.map(entry => [entry.target, entry.runner]));
+test('macOS installers are smoke tested natively: darwin-x64 on an Intel runner, without Rosetta', () => {
+    const runners = Object.fromEntries(matrixEntriesOf('macos').map(entry => [entry.target, entry.runner]));
     assert.deepEqual(runners, { 'darwin-arm64': 'macos-latest', 'darwin-x64': 'macos-26-intel' });
-    const steps = workflow('build-and-smoke.yml').jobs.smoke.steps;
-    assert.ok(!steps.some(step => /rosetta/i.test(`${step.name} ${step.run ?? ''}`)), 'the smoke job still installs Rosetta');
+    const steps = workflow('build.yml').jobs.build.steps;
+    assert.ok(!steps.some(step => /rosetta/i.test(`${step.name} ${step.run ?? ''}`)), 'the build/smoke job still installs Rosetta');
 });
 
 test('release.yml builds only for a release or a manual run, never for a Release PR branch', () => {
@@ -196,7 +202,7 @@ test('electron-builder publishes to the latest release download URL of this repo
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.deepEqual(pkg.build.publish, { provider: 'generic', url: UPDATE_FEED_URL });
     assert.equal(pkg.build.artifactName, 'FNMedia_${version}_${os}_${arch}.${ext}');
-    for (const script of ['build:win', 'build:mac', 'build:linux:x64', 'build:linux:arm64']) {
+    for (const script of ['build:win', 'build:mac', 'build:mac:arm64', 'build:mac:x64', 'build:linux:x64', 'build:linux:arm64']) {
         assert.match(pkg.scripts[script], /--publish never/, script);
     }
 });

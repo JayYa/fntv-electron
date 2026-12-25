@@ -16,19 +16,15 @@ function integrityOf(data) {
     return `sha512-${crypto.createHash('sha512').update(data).digest('base64')}`;
 }
 
-test('the smoke job installs only the locked smoke test packages, without pnpm', () => {
-    const steps = workflow('build-and-smoke.yml').jobs.smoke.steps;
-    for (const step of steps) {
-        assert.doesNotMatch(step.run ?? '', /pnpm/, `${step.name} runs pnpm`);
-        assert.doesNotMatch(step.uses ?? '', /pnpm\/action-setup/, `${step.name} sets up pnpm`);
-    }
-    const node = steps.find(step => /^actions\/setup-node@/.test(step.uses ?? ''));
-    assert.equal(node.with.cache, undefined, 'setup-node restores a package manager cache');
-    assert.equal(node.with['package-manager-cache'], false);
-    const install = steps.find(step => step.name === 'Install dependencies');
-    assert.equal(install.run, 'node scripts/install-smoke-deps.cjs');
-    assert.ok(steps.indexOf(install) < steps.findIndex(step => step.name === 'Run smoke test'));
-    assert.ok(workflow('smoke-test.yml').on.pull_request.paths.includes('scripts/install-smoke-deps.cjs'));
+test('build-and-smoke.yml runs smoke tests in the same native build job via build.yml', () => {
+    const job = workflow('build-and-smoke.yml').jobs['build-and-smoke'];
+    assert.equal(job.uses, './.github/workflows/build.yml');
+    assert.equal(job.with.smoke, true);
+    const buildSteps = workflow('build.yml').jobs.build.steps;
+    const smokeStep = buildSteps.find(step => step.name === 'Run smoke test');
+    const uploadBuild = buildSteps.find(step => step.name === 'Upload build artifacts');
+    assert.ok(smokeStep, 'build.yml has no Run smoke test step');
+    assert.ok(buildSteps.indexOf(smokeStep) < buildSteps.indexOf(uploadBuild), 'smoke test must pass before uploading build artifacts');
 });
 
 test('the smoke test packages are every non-builtin module tests/smoke/ requires', () => {

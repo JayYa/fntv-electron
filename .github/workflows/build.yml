@@ -13,6 +13,16 @@ on:
         description: windows, macos or linux
         required: true
         type: string
+      target:
+        description: Single target to build (win32-x64, darwin-arm64, darwin-x64, linux-x64, linux-arm64); empty builds all archs of platform
+        required: false
+        default: ''
+        type: string
+      smoke:
+        description: Run installer smoke test in the same job before uploading the build artifact
+        required: false
+        default: false
+        type: boolean
       ref:
         description: Commit or branch to build; empty means the triggering commit
         required: false
@@ -24,7 +34,7 @@ permissions:
 
 jobs:
   build:
-    name: Build on ${{ inputs.os }}
+    name: Build ${{ inputs.target || inputs.os }}
     runs-on: ${{ inputs.os }}
     timeout-minutes: 45
     steps:
@@ -34,6 +44,18 @@ jobs:
           # 发版时构建 release-please 打 tag 的那个提交（release.yml）。
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+
+      # AppImage 靠 FUSE 挂载自身，ubuntu-24.04 默认没有 libfuse2。xvfb 提供虚拟显示，
+      # 没有中文字体时截图里的中文是方框。在后台与依赖安装和打包并行安装，隐藏 apt 耗时。
+      - name: Start installing Linux runtime dependencies
+        if: inputs.smoke && runner.os == 'Linux'
+        shell: bash
+        run: |
+          (
+            set +e
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libfuse2t64 xvfb fonts-noto-cjk
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -156,12 +178,17 @@ jobs:
       - name: Build application
         env:
           PLATFORM: ${{ inputs.platform }}
+          TARGET: ${{ inputs.target }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
           RETRY_DELAY: '30'
         run: |
-          case "$PLATFORM" in
-            windows) script=build:win ;;
+          case "${TARGET:-$PLATFORM}" in
+            win32-x64|windows) script=build:win ;;
+            darwin-arm64) script=build:mac:arm64 ;;
+            darwin-x64) script=build:mac:x64 ;;
             macos) script=build:mac ;;
+            linux-x64) script=build:linux:x64 ;;
+            linux-arm64) script=build:linux:arm64 ;;
             *) script=build:linux ;;
           esac
           log="$RUNNER_TEMP/build-application.log"
@@ -178,28 +205,79 @@ jobs:
         timeout-minutes: 30
 
       # latest*.yml 是应用内更新读的更新元数据（package.json 的 build.publish），记录安装包的文件名、size 和 sha512。
-      # Linux 两次构建写到同一个 release 目录，x64 是 latest-linux.yml，arm64 是 latest-linux-arm64.yml，互不覆盖。
       # 上传前核对元数据和安装包一致，不一致就让构建失败。文件清单和 tests/helpers/updateFeed.cjs 的 UPDATE_METADATA
       # 一致（tests/releaseGate.test.cjs 运行这一步核对）。macOS 不做应用内更新，latest-mac.yml 不核对（ADR 0003）。
       - name: Check update metadata
         if: inputs.platform != 'macos'
         env:
           PLATFORM: ${{ inputs.platform }}
+          TARGET: ${{ inputs.target }}
         shell: bash
         run: |
-          case "$PLATFORM" in
-            windows) node scripts/check-update-metadata.cjs release latest.yml ;;
+          case "${TARGET:-$PLATFORM}" in
+            win32-x64|windows) node scripts/check-update-metadata.cjs release latest.yml ;;
+            linux-x64) node scripts/check-update-metadata.cjs release latest-linux.yml ;;
+            linux-arm64) node scripts/check-update-metadata.cjs release latest-linux-arm64.yml ;;
             linux) node scripts/check-update-metadata.cjs release latest-linux.yml latest-linux-arm64.yml ;;
             *)
-              echo "::error::No update metadata to check for platform: $PLATFORM"
+              echo "::error::No update metadata to check for target/platform: ${TARGET:-$PLATFORM}"
               exit 1
               ;;
           esac
 
+      - name: Finish installing Linux runtime dependencies
+        if: inputs.smoke && runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      # 在构建出安装包的同一台原生机器上直接跑冒烟测试，测的就是紧接着要上传的那份文件，
+      # 省去第二台 runner 启动、检出、装 Node 和下载大安装包的时间。
+      - name: Run smoke test
+        if: inputs.smoke
+        shell: bash
+        timeout-minutes: 10
+        env:
+          FNTV_SMOKE_TARGET: ${{ inputs.target }}
+          FNTV_SMOKE_INSTALLER_DIR: release
+          FNTV_SMOKE_ARTIFACTS: smoke-artifacts/${{ inputs.target }}
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run test:smoke
+          else
+            npm run test:smoke
+          fi
+
+      # 测试结束时应已卸载 dmg（targets.cjs 的 uninstall），还挂着就报错。
+      - name: Check dmg is detached
+        if: always() && inputs.smoke && runner.os == 'macOS'
+        shell: bash
+        run: |
+          attached="$(hdiutil info | awk -F' *: *' '/^image-path/ {print $2}' | grep -F "$GITHUB_WORKSPACE/release/" || true)"
+          if [ -n "$attached" ]; then
+            echo "::error::dmg still attached after the smoke test: $attached"
+            exit 1
+          fi
+          echo 'No smoke test dmg attached.'
+
+      # 失败时也上传，截图和日志是排查的主要依据。
+      - name: Upload screenshot and logs
+        if: always() && inputs.smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ inputs.target }}
+          path: smoke-artifacts/${{ inputs.target }}
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.platform }}-build
+          name: ${{ inputs.target || inputs.platform }}-build
           path: |
             release/*.exe
             release/*.dmg

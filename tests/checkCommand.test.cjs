@@ -200,9 +200,9 @@ test('ci.yml runs pnpm run check, with the file size check only on the Linux cel
     }
 });
 
-test('build-and-smoke.yml names each smoke artifact smoke-<target>', () => {
-    const upload = workflow('build-and-smoke.yml').jobs.smoke.steps.find(step => step.name === 'Upload screenshot and logs');
-    assert.equal(upload.with.name, 'smoke-${{ matrix.target }}');
+test('build.yml names each smoke artifact smoke-<target>', () => {
+    const upload = workflow('build.yml').jobs.build.steps.find(step => step.name === 'Upload screenshot and logs');
+    assert.equal(upload.with.name, 'smoke-${{ inputs.target }}');
 });
 
 function runCheckJob(t, results) {
