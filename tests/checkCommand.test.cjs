@@ -185,7 +185,7 @@ function runChecks(t, fileSize) {
 
 test('ci.yml runs pnpm run check --skip-compile in parallel with unpackaged launch, with file size only on Linux PRs', t => {
     const job = workflow('ci.yml').jobs.test;
-    assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+    assert.equal(job.strategy.matrix.os, '${{ fromJSON(needs.changes.outputs.os-matrix) }}');
     for (const script of ['lint', 'knip', 'test']) {
         assert.ok(!job.steps.some(step => new RegExp(`pnpm (run )?${script}\\b`).test(step.run ?? '')), `ci.yml runs ${script} outside pnpm run check`);
     }
