@@ -103,7 +103,6 @@ function runUninstaller(installDir, uninstaller) {
 
 const TARGETS = {
     'darwin-arm64': macDmgTarget('arm64'),
-    'darwin-x64': macDmgTarget('x64'),
     'linux-x64': {
         platform: 'linux',
         installerPattern: /^FNMedia_.+_linux_x86_64\.AppImage$/,

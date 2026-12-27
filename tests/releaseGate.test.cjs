@@ -63,19 +63,19 @@ test('the installers uploaded to the release are the ones the smoke tests ran on
     assert.equal(download.with.pattern, '*-build');
 });
 
-test('a release is smoke tested on all five targets', t => {
+test('a release is smoke tested on all four targets', t => {
     const release = workflow('release.yml');
     const [[name, job]] = smokeJobsOf(release);
     const outputs = runStepOutputs(t, release.jobs[asList(job.needs).find(need => need !== 'release-please')], 'matrix', { PLATFORM: 'all' });
     const platforms = JSON.parse(outputs.platforms);
     assert.match(job.strategy.matrix.platform, /fromJSON\(needs\.select-matrix\.outputs\.platforms\)/, name);
     assert.deepEqual(platforms.flatMap(platform => smokeTargetsOf(t, platform)).sort(), Object.keys(TARGETS).sort());
-    assert.equal(Object.keys(TARGETS).length, 5);
+    assert.equal(Object.keys(TARGETS).length, 4);
 });
 
-test('macOS installers are smoke tested natively: darwin-x64 on an Intel runner, without Rosetta', () => {
+test('macOS installer is smoke tested natively on Apple Silicon, without Rosetta', () => {
     const runners = Object.fromEntries(matrixEntriesOf('macos').map(entry => [entry.target, entry.runner]));
-    assert.deepEqual(runners, { 'darwin-arm64': 'macos-latest', 'darwin-x64': 'macos-26-intel' });
+    assert.deepEqual(runners, { 'darwin-arm64': 'macos-latest' });
     const steps = workflow('build.yml').jobs.build.steps;
     assert.ok(!steps.some(step => /rosetta/i.test(`${step.name} ${step.run ?? ''}`)), 'the build/smoke job still installs Rosetta');
 });
@@ -202,7 +202,7 @@ test('electron-builder publishes to the latest release download URL of this repo
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.deepEqual(pkg.build.publish, { provider: 'generic', url: UPDATE_FEED_URL });
     assert.equal(pkg.build.artifactName, 'FNMedia_${version}_${os}_${arch}.${ext}');
-    for (const script of ['build:win', 'build:mac', 'build:mac:arm64', 'build:mac:x64', 'build:linux:x64', 'build:linux:arm64']) {
+    for (const script of ['build:win', 'build:mac', 'build:mac:arm64', 'build:linux:x64', 'build:linux:arm64']) {
         assert.match(pkg.scripts[script], /--publish never/, script);
     }
 });

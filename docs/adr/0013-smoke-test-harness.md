@@ -22,8 +22,8 @@ status: accepted
 
 - 挂载 DMG 时用 `-mountpoint` 挂到自己的临时目录，不进 `/Volumes`，避免与同名卷或构建残留冲突。挂载后的根目录里有且只有一个 `.app`，Electron 应用的 `Contents/MacOS` 下只有主可执行文件。
 - 环境变量在 `HOME`、`XDG_*` 之外另设 `CFFIXED_USER_HOME`，让 Foundation 的目录查询（Electron 默认 `userData` 依赖它）也落在临时目录。
-- `darwin-x64` 在 GitHub 托管的 Intel 机器（`build-and-smoke.yml` 中使用 `macos-26-intel` runner）上原生运行。此前在 Apple Silicon 的 `macos-latest` 上经 Rosetta 运行时首次转译耗时不定（#92 约 50 秒，后来 28 到 116 秒），正式测试前的 120 秒预热仍偶发超时；2026-11-10 改到 Intel 机器后不再需要 Rosetta 和预热。如果 GitHub 不再提供 Intel macOS 镜像，回到 `macos-latest` 并从提交 `33cf286` 恢复预热（`targets.cjs` 的 `warmup`、`installer.smoke.cjs` 的 `warmUp()` 与调用、`build-and-smoke.yml` 中原有的 `Install Rosetta` 步骤、`tests/smokeTargets.test.cjs` 的预热测试，以及将硬件架构检查改回只查 `process.arch`）。
-- 架构断言在 macOS 上通过 `sysctl -in hw.optional.arm64` 确认宿主机硬件架构，保证原生运行：Apple Silicon 上返回 `1`（Rosetta 转译的进程读到的也是 `1`），Intel 机器没有该键，`-i` 让输出为空。
+- `darwin-arm64` 在 GitHub 托管的 Apple Silicon 机器（`build-and-smoke.yml` 中使用 `macos-latest` runner）上原生运行。
+- 架构断言在 macOS 上通过 `sysctl -in hw.optional.arm64` 确认宿主机硬件架构，保证原生运行：Apple Silicon 上返回 `1`（Rosetta 转译的进程读到的也是 `1`）。
 
 ### Windows
 

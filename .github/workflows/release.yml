@@ -2,9 +2,9 @@ name: Release
 
 # push 到 main：release-please 维护 Release PR，这里不对 Release PR 构建。Release PR 会触发
 # pull_request workflow，但要维护者在 PR 上批准后才运行；它总会改 package.json，批准后
-# smoke-test.yml 跑 5 个目标的冒烟测试，结果显示在 PR 上。
+# smoke-test.yml 跑 4 个目标的冒烟测试，结果显示在 PR 上。
 # 合并 Release PR 后先建 draft Release，
-# 三平台构建、5 个安装包的冒烟测试全部成功、资产上传齐全后才转为正式。更新检查只看
+# 三平台构建、4 个安装包的冒烟测试全部成功、资产上传齐全后才转为正式。更新检查只看
 # 最新的正式 Release，有一个安装包启动不了或资产不全时都不能公开，Release 停在 draft。
 # GITHUB_TOKEN 创建的 Release 不会触发其它 workflow，所以构建、冒烟测试和发布都放在
 # 这一个 workflow 里，用 needs 串起来。门禁关系由 tests/releaseGate.test.cjs 锁住。
@@ -67,7 +67,7 @@ jobs:
       platforms: ${{ steps.matrix.outputs.platforms }}
     steps:
       # 构建机器和每个平台要测的架构在 build-and-smoke.yml 的 select-targets 里。
-      # 发版是 push 触发，没有 platform 输入，按 all 走：三个平台、5 个安装包都要测。
+      # 发版是 push 触发，没有 platform 输入，按 all 走：三个平台、4 个安装包都要测。
       - name: Select platforms
         id: matrix
         env:
@@ -137,7 +137,6 @@ jobs:
           missing=0
           for name in \
             "FNMedia_${VERSION}_win_x64.exe" \
-            "FNMedia_${VERSION}_mac_x64.dmg" \
             "FNMedia_${VERSION}_mac_arm64.dmg" \
             "FNMedia_${VERSION}_linux_x86_64.AppImage" \
             "FNMedia_${VERSION}_linux_arm64.AppImage" \

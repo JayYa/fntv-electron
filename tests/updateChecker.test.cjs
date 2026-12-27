@@ -140,15 +140,12 @@ const PUBLISHED_ASSETS = [
     'FNMedia_2.7.0_linux_x86_64.AppImage',
     'FNMedia_2.7.0_mac_arm64.dmg',
     'FNMedia_2.7.0_mac_arm64.dmg.blockmap',
-    'FNMedia_2.7.0_mac_x64.dmg',
-    'FNMedia_2.7.0_mac_x64.dmg.blockmap',
     'FNMedia_2.7.0_win_x64.exe',
     'FNMedia_2.7.0_win_x64.exe.blockmap',
 ];
 
 for (const [platform, arch, expected] of [
     ['win32', 'x64', 'FNMedia_2.7.0_win_x64.exe'],
-    ['darwin', 'x64', 'FNMedia_2.7.0_mac_x64.dmg'],
     ['darwin', 'arm64', 'FNMedia_2.7.0_mac_arm64.dmg'],
     ['linux', 'x64', 'FNMedia_2.7.0_linux_x86_64.AppImage'],
     ['linux', 'arm64', 'FNMedia_2.7.0_linux_arm64.AppImage'],
@@ -163,6 +160,7 @@ for (const [platform, arch, expected] of [
 for (const [platform, arch] of [
     ['win32', 'arm64'],
     ['win32', 'ia32'],
+    ['darwin', 'x64'],
     ['darwin', 'ia32'],
     ['linux', 'ia32'],
     ['freebsd', 'x64'],

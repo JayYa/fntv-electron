@@ -23,7 +23,6 @@ permissions:
 
 jobs:
   # 每个目标在自己的原生架构 runner 上并行构建并冒烟测试：
-  # - darwin-x64 在 Intel 的 macos-26-intel 上原生构建和测，不经 Rosetta；
   # - linux-arm64 在 ubuntu-24.04-arm 上原生构建和测；
   # 目标必须和 tests/smoke/targets.cjs 里 platform 相同的那些一致（tests/releaseGate.test.cjs 核对）。
   build-and-smoke:
@@ -31,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.platform == 'linux' && '[{"target":"linux-x64","runner":"ubuntu-latest"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || inputs.platform == 'macos' && '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"darwin-x64","runner":"macos-26-intel"}]' || '[{"target":"win32-x64","runner":"windows-latest"}]') }}
+        include: ${{ fromJSON(inputs.platform == 'linux' && '[{"target":"linux-x64","runner":"ubuntu-latest"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || inputs.platform == 'macos' && '[{"target":"darwin-arm64","runner":"macos-latest"}]' || '[{"target":"win32-x64","runner":"windows-latest"}]') }}
     uses: ./.github/workflows/build.yml
     with:
       os: ${{ matrix.runner }}

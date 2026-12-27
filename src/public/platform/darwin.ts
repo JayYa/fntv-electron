@@ -60,7 +60,6 @@ export const darwin: PlatformImpl = {
     },
 
     installerAssetSuffix: {
-        x64: 'mac_x64.dmg',
         arm64: 'mac_arm64.dmg',
     },
 };
