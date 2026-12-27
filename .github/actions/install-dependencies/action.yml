@@ -28,15 +28,12 @@ runs:
     # tests/accessCodeSession.test.cjs 在 Node 里 require('electron')，所以在测试和打包之前由下面的步骤预先下载。
     # Electron zip 由 @electron/get 存到默认目录（env-paths('electron').cache，不读 ELECTRON_CACHE），
     # 三个平台的默认目录都列上，不存在的会被忽略。
-    # PR 能读到 main 上的缓存，main 上的缓存由 ci.yml 在 push 到 main 时存。7 天没被读过的缓存被 GitHub 清掉后，
-    # 下一次 push 到 main 再存，期间的 PR 重新下载（有重试）。
-    # 单步 actions/cache：未命中时由 job 结束后的 post 步骤保存，job 失败时不保存，下次运行再下载。
-    # 保存的是 job 结束时目录里的全部内容：在 build.yml 里第一次存时，打包下载的另一个架构的 zip 也会被存进来。
-    # 同一个 key 只存第一次，main 上只有发版时才打包，通常 ci.yml 先存好。
+    # restore 和 save 分开，且只在 push 到 main 时保存：PR 上存的缓存只能被该 PR 自己的重跑读到，
+    # 却要在每次未命中时上传 ~100 MB 并挤占全仓库 10 GiB 缓存额度（可能淘汰 main 上的缓存）。
     # key 带 runner.arch（scripts/ci-download-cache.cjs），zip 只对一种架构有用，runner 换架构时不会恢复出用不上的 zip。
-    - name: Cache Electron download
+    - name: Restore Electron download cache
       id: electron-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       continue-on-error: true
       with:
         path: |
@@ -61,3 +58,14 @@ runs:
         test -f node_modules/electron/path.txt
         test -f node_modules/electron/dist/version
       shell: bash
+
+    - name: Save Electron download cache
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.electron-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: |
+          ~/.cache/electron
+          ~/Library/Caches/electron
+          ~/AppData/Local/electron/Cache
+        key: ${{ steps.electron-cache.outputs.cache-primary-key }}
