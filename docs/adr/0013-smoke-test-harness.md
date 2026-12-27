@@ -4,7 +4,7 @@ status: accepted
 
 # 冒烟测试框架与平台约束
 
-`tests/smoke/installer.smoke.cjs` 用 `playwright-core` 启动客户端，只观察窗口、页面、进程和日志，不引入任何源码。安装包模式（`build-and-smoke.yml`）和未打包模式（`ci.yml` 的 `Launch unpackaged app`，通过 `FNTV_SMOKE_APP_DIR` 启动 `electron <目录>`）共用同一套断言，只对安装包成立的断言在未打包模式下跳过。运行方式和环境变量见 `tests/smoke/README.md`，发版门禁见 [ADR-0003](0003-release-gate.md)。
+`tests/smoke/installer.smoke.cjs` 用 `playwright-core` 启动客户端，只观察窗口、页面、进程和日志，不引入任何源码。安装包模式（`build-and-smoke.yml`）和未打包模式（`ci.yml` 的 `Run checks and launch unpackaged app`，通过 `FNTV_SMOKE_APP_DIR` 启动 `electron <目录>`）共用同一套断言，只对安装包成立的断言在未打包模式下跳过。运行方式和环境变量见 `tests/smoke/README.md`，发版门禁见 [ADR-0003](0003-release-gate.md)。
 
 ## 目标平台与 workflow 同步
 
@@ -47,7 +47,7 @@ status: accepted
 - `window-all-closed` 监听断言防止重复注册（#76）：Electron 在加载客户端代码前会在 `lib/browser/init.ts` 注册一个默认监听（仅当它是唯一监听时调用 `app.quit()`）。测试通过函数源码匹配 `listenerCount('window-all-closed')`（Electron 45 起事件名使用反引号）将其排除；认不出时不静默忽略而是计入客户端监听，宁可断言失败也不漏掉重复监听。
 - 主进程未捕获异常断言会等到启动后至少 8 秒再检查，覆盖启动 3 秒后的首次自动检查更新。
 - 探测 Proxy 在线用不带 `session` 的 `/api/v1/playvideo/<id>`：Proxy 返回 400，不碰 NAS，有 HTTP 响应就说明它在监听。Windows 上 kill 只结束客户端主进程，Proxy 子进程会留下来锁住安装目录、占着端口，所以结束客户端时用 `taskkill /T /F` 结束整个进程树（`tests/smoke/probes.cjs`）。
-- `ci.yml` 的 `Launch unpackaged app` 用默认条件 `success()`：`pnpm run check` 失败时不再启动，免得在没编译好的 `dest/` 上报出误导的错误（`tests/unpackagedLaunch.test.cjs`）。
+- `ci.yml` 的 `Run checks and launch unpackaged app` 在 `Compile TypeScript` 成功后才执行：编译失败时不再启动未打包应用，免得在没编译好的 `dest/` 上报出误导的错误（`tests/unpackagedLaunch.test.cjs`）。
 - GitHub 只认从行首开始的 annotation。默认 reporter 随 Node 版本和输出是否是终端而变，CI 上的 TAP 会在测试输出前加 `# `，所以 `test:smoke` 固定 reporter。`tests/smokeAnnotations.test.cjs` 在子进程里验证时去掉外层 `node --test` 设的 `NODE_TEST_CONTEXT`，否则子进程改用内部格式输出。
 - Proxy 的实际端口取自主进程写的“Proxy 已就绪，端口 N”这一行（`tests/smoke/probes.cjs` 的 `PROXY_READY_PATTERN` 按原文匹配），改 `src/main/common/proxy.ts` 的措辞要同步改那边。
 - 未打包模式的 Electron 可执行文件由 `scripts/smoke-unpackaged.cjs` 解析好，经 `FNTV_SMOKE_EXECUTABLE` 传给 `tests/smoke/launch.cjs`：安装包冒烟 job 只装 `playwright-core`（`scripts/install-smoke-deps.cjs`），`launch.cjs` 不能加载 electron 包。未打包时日志不随 HOME 隔离，启动前清空 `log/`，免得读到上一次运行的“Proxy 已就绪”和图标路径。

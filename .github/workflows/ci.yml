@@ -36,6 +36,18 @@ jobs:
         with:
           fetch-depth: 2
 
+      # Linux 没有显示器，用 xvfb；没有中文字体时截图里的中文是方框。在后台与 Setup/Install 并行安装，
+      # 隐藏 apt 耗时，启动未打包应用前再等待完成。Windows、macOS 的 runner 有图形会话。
+      - name: Start installing Linux display and CJK fonts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          (
+            set +e
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb fonts-noto-cjk
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       # 不写 version：版本来自 package.json 的 packageManager。放在 setup-node 前面，cache: pnpm 要用到 pnpm。
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -57,39 +69,61 @@ jobs:
         uses: ./.github/actions/install-dependencies
         timeout-minutes: 15
 
-      # 和本地同一条命令（scripts/check.cjs）：文件大小、lint、knip、测试，结尾汇总每步结果。
-      # 文件大小检查和 pre-commit 钩子是同一个脚本，拦住用 --no-verify 绕过钩子的提交；只在 Linux 那一格的 PR 上跑，
-      # 对比合并提交的第一个父提交（base），读合并后的内容。push 到 main 时不跑，合并进来的改动在 PR 上已经检查过。
-      - name: Run checks
+      # 先编译一次 dest/，后续 Run checks（--skip-compile）与未打包启动共用编译产物并并行执行，
+      # 避免 pnpm test 重复 rimraf dest 与启动检查竞争，也在编译失败时阻止无意义的启动检查。
+      - name: Compile TypeScript
+        run: pnpm run compile
+
+      - name: Finish installing Linux display and CJK fonts
+        if: runner.os == 'Linux'
         shell: bash
+        timeout-minutes: 5
+        run: |
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      # 并行运行检查（scripts/check.cjs --skip-compile）与未打包启动检查（scripts/smoke-unpackaged.cjs）。
+      # 文件大小检查只在 Linux 那一格的 PR 上跑，对比合并提交的第一个父提交（base）。
+      - name: Run checks and launch unpackaged app
+        shell: bash
+        timeout-minutes: 8
         env:
           FILE_SIZE: ${{ matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' }}
-        run: |
-          if [ "$FILE_SIZE" = true ]; then
-            pnpm run check --base HEAD^1
-          else
-            pnpm run check --no-file-size
-          fi
-
-      # 未打包启动检查：pnpm run check 已编译到 dest/，用 node_modules 里的 Electron 启动仓库，跑安装包冒烟测试的
-      # 同一套断言（scripts/smoke-unpackaged.cjs）。smoke-test.yml 的路径过滤不含 src/**，只改源码的 PR 靠这一步
-      # 发现启动不了。Linux 没有显示器，用 xvfb；没有中文字体时截图里的中文是方框。Windows、macOS 的 runner 有图形会话。
-      - name: Install Linux display and CJK fonts
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb fonts-noto-cjk
-
-      - name: Launch unpackaged app
-        shell: bash
-        timeout-minutes: 4
-        env:
           FNTV_SMOKE_ARTIFACTS: smoke-artifacts/unpackaged
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a --server-args="-screen 0 1920x1080x24" node scripts/smoke-unpackaged.cjs
+          log_dir=$(mktemp -d)
+          if [ "$FILE_SIZE" = true ]; then
+            check_args=(run check --base HEAD^1 --skip-compile)
           else
-            node scripts/smoke-unpackaged.cjs
+            check_args=(run check --no-file-size --skip-compile)
+          fi
+
+          pnpm "${check_args[@]}" > "$log_dir/checks.log" 2>&1 &
+          checks_pid=$!
+
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" node scripts/smoke-unpackaged.cjs > "$log_dir/launch.log" 2>&1 &
+          else
+            node scripts/smoke-unpackaged.cjs > "$log_dir/launch.log" 2>&1 &
+          fi
+          launch_pid=$!
+
+          checks_status=0
+          wait "$checks_pid" || checks_status=$?
+          launch_status=0
+          wait "$launch_pid" || launch_status=$?
+
+          echo "::group::Run checks (exit $checks_status)"
+          cat "$log_dir/checks.log"
+          echo "::endgroup::"
+          echo "::group::Launch unpackaged app (exit $launch_status)"
+          cat "$log_dir/launch.log"
+          echo "::endgroup::"
+
+          if [ "$checks_status" -ne 0 ] || [ "$launch_status" -ne 0 ]; then
+            exit 1
           fi
 
       # 截图、主进程输出（main-process.log）、app.log（logs/）和 proxy.log，只在失败时上传。
