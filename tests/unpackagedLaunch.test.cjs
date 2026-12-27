@@ -23,7 +23,7 @@ function steps() {
 
 test('every ci.yml cell compiles once then runs checks and unpackaged launch in parallel, with background xvfb on Linux', () => {
     const { job, index, startFonts, compile, finishFonts, launch } = steps();
-    assert.deepEqual(job.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+    assert.equal(job.strategy.matrix.os, '${{ fromJSON(needs.changes.outputs.os-matrix) }}');
     assert.ok(index(startFonts) < index(compile) && index(compile) < index(finishFonts) && index(finishFonts) < index(launch));
     assert.equal(launch.if, undefined);
     assert.equal(launch['timeout-minutes'], 8);

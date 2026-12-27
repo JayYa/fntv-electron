@@ -38,6 +38,34 @@ test('ci.yml also runs on pushes to main, and the file size check only on pull r
     assert.equal(ci.jobs.test.if, undefined);
 });
 
+test('changes job selects all three OSes on push and code PRs, and ubuntu-latest only on docs-only PRs', t => {
+    const job = workflow('ci.yml').jobs.changes;
+    const find = step => step.id === 'detect';
+    const push = runStep(t, job, find, { EVENT_NAME: 'push' });
+    assert.equal(push.status, 0, push.stdout + push.stderr);
+    assert.deepEqual(JSON.parse(push.outputs['os-matrix']), ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+
+    for (const [label, diffOutput, expected] of [
+        ['docs-only', 'README.md\ndocs/adr/0001.md\n', ['ubuntu-latest']],
+        ['mixed code and docs', 'README.md\nsrc/main/main.ts\n', ['ubuntu-latest', 'windows-latest', 'macos-latest']],
+        ['empty diff fails open', '', ['ubuntu-latest', 'windows-latest', 'macos-latest']],
+    ]) {
+        const dir = tempDir(t, 'fntv-changes-');
+        const bin = path.join(dir, 'bin');
+        const calls = path.join(dir, 'calls');
+        fs.mkdirSync(bin);
+        fs.writeFileSync(calls, '');
+        fs.writeFileSync(path.join(dir, 'diff'), diffOutput);
+        stub(bin, 'git', calls, `cat "${posixPath(path.join(dir, 'diff'))}"`);
+        const result = runStep(t, job, find, {
+            PATH: `${posixPath(bin)}:/usr/bin:${process.env.PATH}`,
+            EVENT_NAME: 'pull_request',
+        });
+        assert.equal(result.status, 0, `${label}: ${result.stdout}${result.stderr}`);
+        assert.deepEqual(JSON.parse(result.outputs['os-matrix']), expected, label);
+    }
+});
+
 test('a new CI run cancels the older one on the same PR or on main without touching other workflows', () => {
     const { concurrency } = workflow('ci.yml');
     assert.equal(concurrency.group, 'ci-${{ github.ref }}');
