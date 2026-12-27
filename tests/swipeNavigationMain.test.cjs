@@ -32,11 +32,17 @@ function createFakeWebContents(initialUrl = '') {
         isDestroyed: () => false,
     });
 
-    function navigate(url, { inPage = false } = {}) {
-        entries = entries.slice(0, index + 1);
-        entries.push(url);
-        index = entries.length - 1;
-        emitter.emit(inPage ? 'did-navigate-in-page' : 'did-navigate', {}, url);
+    function navigate(url, { inPage = false, isMainFrame = true } = {}) {
+        if (isMainFrame) {
+            entries = entries.slice(0, index + 1);
+            entries.push(url);
+            index = entries.length - 1;
+        }
+        if (inPage) {
+            emitter.emit('did-navigate-in-page', {}, url, isMainFrame);
+        } else {
+            emitter.emit('did-navigate', {}, url);
+        }
     }
 
     return {
@@ -70,6 +76,9 @@ test('clears navigation history when switching between login page and web UI', (
     fake.navigate('https://nas.example/v/movie/1', { inPage: true });
     assert.equal(fake.clearedCount(), 1);
     assert.deepEqual(pushed.at(-1), { canGoBack: true, canGoForward: false });
+
+    fake.navigate('https://nas.example/v/iframe', { inPage: true, isMainFrame: false });
+    assert.equal(pushed.length, 2);
 
     fake.navigate(LOGIN_URL);
     assert.equal(fake.clearedCount(), 2);

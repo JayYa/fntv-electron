@@ -50,7 +50,8 @@ export function attachSwipeNavigation(
         pushStateIfWebUi(url);
     });
 
-    webContents.on('did-navigate-in-page', (_event, url) => {
+    webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+        if (!isMainFrame) return;
         pushStateIfWebUi(url);
     });
 }

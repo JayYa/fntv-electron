@@ -132,12 +132,51 @@ test('ignores swipes during fullscreen, with modifier keys, or when vertical scr
 
     Object.defineProperty(page.document, 'fullscreenElement', { configurable: true, get: () => null });
     page.wheel('#content', { deltaX: -160, deltaY: 0, shiftKey: true });
-    page.wheel('#content', { deltaX: -160, deltaY: 0, ctrlKey: true });
+    page.wheel('#content', { deltaX: -160, deltaY: 0 });
     await delay(180);
     assert.deepEqual(page.navigations(), []);
 
+    page.wheel('#content', { deltaX: -2, deltaY: 0 });
     page.wheel('#content', { deltaX: -20, deltaY: 80 });
     page.wheel('#content', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+});
+
+test('continuous momentum tail beyond cooldown stays locked out until wheel events pause', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    page.wheel('#content', { deltaX: -150, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+
+    for (let i = 0; i < 6; i += 1) {
+        await delay(90);
+        page.wheel('#content', { deltaX: -60, deltaY: 0 });
+    }
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+});
+
+test('hides indicator immediately if navigation state disables the active direction mid-swipe', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: false },
+    });
+
+    page.wheel('#content', { deltaX: -80, deltaY: 0 });
+    const indicator = page.document.getElementById('fntv-swipe-indicator');
+    assert.equal(indicator.dataset.visible, 'true');
+
+    page.push('navigation-state', { canGoBack: false, canGoForward: false });
+    assert.equal(indicator.dataset.visible, 'false');
+
+    page.wheel('#content', { deltaX: -100, deltaY: 0 });
     await delay(180);
     assert.deepEqual(page.navigations(), []);
 });

@@ -4,13 +4,15 @@ import logger from './logger';
 import { createSwipeIndicator } from './swipeIndicator';
 
 const TRIGGER_THRESHOLD_PX = 120;
+const AXIS_DECISION_PX = 8;
+const VERTICAL_ABORT_MIN_PX = 24;
 const SETTLE_TIMEOUT_MS = 140;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
 
 const HORIZONTAL_SCROLL_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
-type GesturePhase = 'idle' | 'locked-out' | 'tracking';
+type GesturePhase = 'idle' | 'detecting' | 'locked-out' | 'tracking';
 
 function elementFromTarget(target: EventTarget | null): Element | null {
     if (target instanceof Element) return target;
@@ -37,14 +39,26 @@ function hasModifierKey(event: WheelEvent): boolean {
 export function installSwipeNavigation(): void {
     const indicator = createSwipeIndicator();
     let navState: NavigationState = { canGoBack: false, canGoForward: false };
+    let receivedPush = false;
     let phase: GesturePhase = 'idle';
     let direction: NavigationDirection = 'back';
     let distance = 0;
+    let verticalDistance = 0;
+    let pendingX = 0;
+    let pendingY = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
 
     const canNavigate = (dir: NavigationDirection): boolean =>
         dir === 'back' ? navState.canGoBack : navState.canGoForward;
+
+    const renderIndicator = (): void => {
+        if (distance <= 0) {
+            indicator.hide();
+            return;
+        }
+        indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
+    };
 
     const resetGesture = (): void => {
         if (settleTimer !== undefined) {
@@ -56,17 +70,26 @@ export function installSwipeNavigation(): void {
         }
         phase = 'idle';
         distance = 0;
+        verticalDistance = 0;
+        pendingX = 0;
+        pendingY = 0;
     };
 
-    const settleGesture = (): void => {
-        settleTimer = undefined;
-        const shouldNavigate = phase === 'tracking' && distance >= TRIGGER_THRESHOLD_PX && canNavigate(direction);
-        const targetDirection = direction;
+    const lockOutGesture = (): void => {
         if (phase === 'tracking') {
             indicator.hide();
         }
-        phase = 'idle';
+        phase = 'locked-out';
         distance = 0;
+        verticalDistance = 0;
+        pendingX = 0;
+        pendingY = 0;
+    };
+
+    const settleGesture = (): void => {
+        const shouldNavigate = phase === 'tracking' && distance >= TRIGGER_THRESHOLD_PX && canNavigate(direction);
+        const targetDirection = direction;
+        resetGesture();
         if (!shouldNavigate) return;
         cooldownUntil = Date.now() + COOLDOWN_MS;
         request('navigate-history', targetDirection).catch((error: unknown) => {
@@ -80,55 +103,75 @@ export function installSwipeNavigation(): void {
     };
 
     const onWheel = (event: WheelEvent): void => {
-        if (Date.now() < cooldownUntil) return;
+        scheduleSettle();
 
-        if (Boolean(document.fullscreenElement) || hasModifierKey(event)) {
-            resetGesture();
+        if (Date.now() < cooldownUntil || Boolean(document.fullscreenElement) || hasModifierKey(event)) {
+            lockOutGesture();
             return;
         }
-
-        scheduleSettle();
 
         if (phase === 'locked-out') return;
 
         if (phase === 'idle') {
             if (isInsideHorizontalScrollable(event.target)) {
-                phase = 'locked-out';
+                lockOutGesture();
                 return;
             }
-            const absX = Math.abs(event.deltaX);
-            const absY = Math.abs(event.deltaY);
-            if (absX === 0 || absY >= absX) {
-                phase = 'locked-out';
+            phase = 'detecting';
+            pendingX = 0;
+            pendingY = 0;
+        }
+
+        if (phase === 'detecting') {
+            pendingX += event.deltaX;
+            pendingY += event.deltaY;
+            const absX = Math.abs(pendingX);
+            const absY = Math.abs(pendingY);
+            if (Math.max(absX, absY) < AXIS_DECISION_PX) return;
+            if (absY >= absX) {
+                lockOutGesture();
                 return;
             }
-            const nextDirection: NavigationDirection = event.deltaX < 0 ? 'back' : 'forward';
+            const nextDirection: NavigationDirection = pendingX < 0 ? 'back' : 'forward';
             if (!canNavigate(nextDirection)) {
-                phase = 'locked-out';
+                lockOutGesture();
                 return;
             }
             phase = 'tracking';
             direction = nextDirection;
             distance = absX;
-            indicator.update(direction, distance / TRIGGER_THRESHOLD_PX, distance >= TRIGGER_THRESHOLD_PX);
+            verticalDistance = absY;
+            renderIndicator();
+            return;
+        }
+
+        if (!canNavigate(direction)) {
+            lockOutGesture();
             return;
         }
 
         const signedDelta = direction === 'back' ? -event.deltaX : event.deltaX;
         distance = Math.max(0, distance + signedDelta);
-        if (distance === 0) {
-            indicator.hide();
+        verticalDistance += Math.abs(event.deltaY);
+        if (verticalDistance > Math.max(distance, VERTICAL_ABORT_MIN_PX)) {
+            lockOutGesture();
             return;
         }
-        indicator.update(direction, distance / TRIGGER_THRESHOLD_PX, distance >= TRIGGER_THRESHOLD_PX);
+        renderIndicator();
     };
 
     onPush('navigation-state', (state) => {
+        receivedPush = true;
         navState = state;
+        if (phase === 'tracking' && !canNavigate(direction)) {
+            lockOutGesture();
+        }
     });
 
     request('get-navigation-state').then(
-        (state) => { navState = state; },
+        (state) => {
+            if (!receivedPush) navState = state;
+        },
         (error: unknown) => logger.warn('获取导航状态失败:', error),
     );
 
