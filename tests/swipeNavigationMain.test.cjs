@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { pathToFileURL } = require('node:url');
 
 function createFakeWebContents(initialUrl = '') {
     const emitter = new EventEmitter();
@@ -54,15 +55,14 @@ function createFakeWebContents(initialUrl = '') {
     };
 }
 
-const LOGIN_URL = 'file:///C:/app/resource/login/index.html';
-const isLoginPageUrl = (url) => url === LOGIN_URL;
+const { LOGIN_PAGE_PATH } = require('../dest/main/common/loginPage.js');
+const LOGIN_URL = pathToFileURL(LOGIN_PAGE_PATH).href;
 
 test('clears navigation history when switching between login page and web UI', () => {
     const { attachSwipeNavigation } = require('../dest/main/common/swipeNavigation.js');
     const fake = createFakeWebContents();
     const pushed = [];
     attachSwipeNavigation(fake.webContents, {
-        isLoginPageUrl,
         pushState: (state) => pushed.push(state),
         pushGestureEnd() {},
     });
@@ -92,7 +92,6 @@ test('forwards gestureFlingStart and gestureScrollEnd input events only on web U
     const fake = createFakeWebContents();
     let gestureEnds = 0;
     attachSwipeNavigation(fake.webContents, {
-        isLoginPageUrl,
         pushState() {},
         pushGestureEnd: () => { gestureEnds += 1; },
     });

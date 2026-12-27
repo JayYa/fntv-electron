@@ -69,6 +69,26 @@ test('constant fast drag without lifting does not trigger, while fast fling deca
     assert.deepEqual(page.navigations(), ['back']);
 });
 
+test('interrupted speed spike and multi-frame detecting sum do not trigger fast fling without lifting', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: false },
+    });
+
+    for (const deltaX of [-32, -10, -15, -15, -14, -13, -12, -11, -10]) {
+        page.wheel('#content', { deltaX, deltaY: 0 });
+    }
+    assert.deepEqual(page.navigations(), []);
+
+    page.window.dispatchEvent(new page.window.Event('blur'));
+
+    for (const deltaX of [-7, -22, -21, -20, -19, -18, -17, -16]) {
+        page.wheel('#content', { deltaX, deltaY: 0 });
+    }
+    assert.deepEqual(page.navigations(), []);
+});
+
 test('two-finger swipe left triggers forward navigation on finger lift when canGoForward is true', async (t) => {
     const page = await openWebUiPage(t, {
         url: WEB_UI_URL,

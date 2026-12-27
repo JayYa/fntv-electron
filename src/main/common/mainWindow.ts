@@ -165,7 +165,6 @@ export const mainWindow = {
         followDownloadProgress(window, deps.downloadProgress);
         listenForSystemShutdown(window);
         attachSwipeNavigation(window.webContents, {
-            isLoginPageUrl,
             pushState(state: NavigationState): void {
                 if (!window.isDestroyed()) push(window.webContents, 'navigation-state', state);
             },

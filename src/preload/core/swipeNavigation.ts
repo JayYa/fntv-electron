@@ -6,7 +6,7 @@ import { createSwipeIndicator } from './swipeIndicator';
 const TRIGGER_THRESHOLD_PX = 120;
 const AXIS_DECISION_PX = 8;
 const VERTICAL_ABORT_MIN_PX = 24;
-const SETTLE_TIMEOUT_MS = 140;
+const UNLOCK_TIMEOUT_MS = 140;
 const HIDE_AFTER_TRIGGER_MS = 120;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
@@ -18,6 +18,49 @@ const FLING_DECAY_RATIO = 0.75;
 const HORIZONTAL_SCROLL_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
 type GesturePhase = 'idle' | 'detecting' | 'locked-out' | 'tracking';
+
+interface FlingDecayTracker {
+    reset(initialDelta?: number): void;
+    record(signedDelta: number, deltaY: number): boolean;
+}
+
+function createFlingDecayTracker(): FlingDecayTracker {
+    let peakDelta = 0;
+    let prevSignedDelta = 0;
+    let decayFrames = 0;
+    let strictDrops = 0;
+
+    return {
+        reset(initialDelta = 0): void {
+            const clamped = Math.max(0, initialDelta);
+            peakDelta = clamped;
+            prevSignedDelta = clamped;
+            decayFrames = 0;
+            strictDrops = 0;
+        },
+        record(signedDelta: number, deltaY: number): boolean {
+            if (signedDelta > peakDelta) {
+                peakDelta = signedDelta;
+                decayFrames = 0;
+                strictDrops = 0;
+            } else if (signedDelta > 0 && Math.abs(deltaY) <= 1 && signedDelta <= prevSignedDelta) {
+                decayFrames += 1;
+                if (signedDelta < prevSignedDelta) strictDrops += 1;
+            } else {
+                peakDelta = Math.max(0, signedDelta);
+                decayFrames = 0;
+                strictDrops = 0;
+            }
+            prevSignedDelta = signedDelta;
+            return (
+                peakDelta >= FLING_MIN_PEAK_DELTA
+                && decayFrames >= FLING_DECAY_FRAMES
+                && strictDrops >= FLING_MIN_STRICT_DROPS
+                && signedDelta <= peakDelta * FLING_DECAY_RATIO
+            );
+        },
+    };
+}
 
 function elementFromTarget(target: EventTarget | null): Element | null {
     if (target instanceof Element) return target;
@@ -43,6 +86,7 @@ function hasModifierKey(event: WheelEvent): boolean {
 
 export function installSwipeNavigation(): void {
     const indicator = createSwipeIndicator();
+    const flingDecay = createFlingDecayTracker();
     let navState: NavigationState = { canGoBack: false, canGoForward: false };
     let receivedPush = false;
     let phase: GesturePhase = 'idle';
@@ -51,21 +95,17 @@ export function installSwipeNavigation(): void {
     let verticalDistance = 0;
     let pendingX = 0;
     let pendingY = 0;
-    let peakDelta = 0;
-    let prevSignedDelta = 0;
-    let decayFrames = 0;
-    let strictDrops = 0;
-    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let unlockTimer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
 
     const canNavigate = (dir: NavigationDirection): boolean =>
         dir === 'back' ? navState.canGoBack : navState.canGoForward;
 
-    const clearSettleTimer = (): void => {
-        if (settleTimer !== undefined) {
-            clearTimeout(settleTimer);
-            settleTimer = undefined;
+    const clearUnlockTimer = (): void => {
+        if (unlockTimer !== undefined) {
+            clearTimeout(unlockTimer);
+            unlockTimer = undefined;
         }
     };
 
@@ -81,14 +121,11 @@ export function installSwipeNavigation(): void {
         verticalDistance = 0;
         pendingX = 0;
         pendingY = 0;
-        peakDelta = 0;
-        prevSignedDelta = 0;
-        decayFrames = 0;
-        strictDrops = 0;
+        flingDecay.reset();
     };
 
     const resetGesture = (): void => {
-        clearSettleTimer();
+        clearUnlockTimer();
         if (phase === 'tracking') {
             clearHideTimer();
             indicator.hide();
@@ -98,8 +135,8 @@ export function installSwipeNavigation(): void {
     };
 
     const scheduleUnlock = (): void => {
-        clearSettleTimer();
-        settleTimer = setTimeout(resetGesture, SETTLE_TIMEOUT_MS);
+        clearUnlockTimer();
+        unlockTimer = setTimeout(resetGesture, UNLOCK_TIMEOUT_MS);
     };
 
     const lockOutGesture = (hideIndicator = true): void => {
@@ -146,28 +183,6 @@ export function installSwipeNavigation(): void {
         indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
     };
 
-    const enteredFastFling = (signedDelta: number, deltaY: number): boolean => {
-        if (signedDelta > peakDelta) {
-            peakDelta = signedDelta;
-            decayFrames = 0;
-            strictDrops = 0;
-        } else if (signedDelta > 0 && Math.abs(deltaY) <= 1 && signedDelta <= prevSignedDelta) {
-            decayFrames += 1;
-            if (signedDelta < prevSignedDelta) strictDrops += 1;
-        } else {
-            decayFrames = 0;
-            strictDrops = 0;
-        }
-        prevSignedDelta = signedDelta;
-        return (
-            distance >= TRIGGER_THRESHOLD_PX
-            && peakDelta >= FLING_MIN_PEAK_DELTA
-            && decayFrames >= FLING_DECAY_FRAMES
-            && strictDrops >= FLING_MIN_STRICT_DROPS
-            && signedDelta <= peakDelta * FLING_DECAY_RATIO
-        );
-    };
-
     const onWheel = (event: WheelEvent): void => {
         if (Date.now() < cooldownUntil || Boolean(document.fullscreenElement) || hasModifierKey(event)) {
             lockOutGesture();
@@ -205,15 +220,13 @@ export function installSwipeNavigation(): void {
                 lockOutGesture();
                 return;
             }
-            clearSettleTimer();
+            clearUnlockTimer();
             phase = 'tracking';
             direction = nextDirection;
             distance = absX;
             verticalDistance = absY;
-            peakDelta = absX;
-            prevSignedDelta = absX;
-            decayFrames = 0;
-            strictDrops = 0;
+            const frameSignedDelta = nextDirection === 'back' ? -event.deltaX : event.deltaX;
+            flingDecay.reset(frameSignedDelta);
             renderIndicator();
             return;
         }
@@ -231,7 +244,7 @@ export function installSwipeNavigation(): void {
             return;
         }
         renderIndicator();
-        if (enteredFastFling(signedDelta, event.deltaY)) {
+        if (flingDecay.record(signedDelta, event.deltaY) && distance >= TRIGGER_THRESHOLD_PX) {
             settleOnFingerLift();
         }
     };

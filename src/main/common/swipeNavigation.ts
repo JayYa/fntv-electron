@@ -1,12 +1,12 @@
 import type { WebContents } from 'electron';
 import type { NavigationDirection, NavigationState } from '../../public/ipcChannels';
+import { isLoginPageUrl } from './loginPage';
 
 type PageKind = 'loginPage' | 'webUi';
 
 export type SwipeNavigationWebContents = Pick<WebContents, 'navigationHistory' | 'isDestroyed' | 'getURL' | 'on'>;
 
 export interface AttachSwipeNavigationDeps {
-    isLoginPageUrl(url: string): boolean;
     pushState(state: NavigationState): void;
     pushGestureEnd(): void;
 }
@@ -35,10 +35,10 @@ export function attachSwipeNavigation(
 ): void {
     let previousKind: PageKind | null = null;
 
-    const kindOf = (url: string): PageKind => (deps.isLoginPageUrl(url) ? 'loginPage' : 'webUi');
+    const kindOf = (url: string): PageKind => (isLoginPageUrl(url) ? 'loginPage' : 'webUi');
 
     const pushStateIfWebUi = (url: string): void => {
-        if (webContents.isDestroyed() || deps.isLoginPageUrl(url)) return;
+        if (webContents.isDestroyed() || isLoginPageUrl(url)) return;
         deps.pushState(readNavigationState(webContents));
     };
 
@@ -60,7 +60,7 @@ export function attachSwipeNavigation(
         if (inputEvent.type !== 'gestureFlingStart' && inputEvent.type !== 'gestureScrollEnd') return;
         if (webContents.isDestroyed()) return;
         const url = webContents.getURL();
-        if (!url || deps.isLoginPageUrl(url)) return;
+        if (!url || isLoginPageUrl(url)) return;
         deps.pushGestureEnd();
     });
 }
