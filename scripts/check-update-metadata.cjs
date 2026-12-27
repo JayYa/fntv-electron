@@ -51,7 +51,7 @@ async function checkMetadata(dir, name) {
     return { problems, summary: `${name}: ${summary} match the installers` };
 }
 
-async function main(args) {
+async function main(args, log = line => console.log(line)) {
     if (args.length < 2) {
         process.stderr.write('用法：check-update-metadata.cjs <输出目录> <元数据文件名>...\n');
         return 2;
@@ -60,14 +60,18 @@ async function main(args) {
     let failed = false;
     for (const name of names) {
         const { problems, summary } = await checkMetadata(dir, name);
-        for (const problem of problems) console.log(`::error::${name}: ${problem}`);
+        for (const problem of problems) log(`::error::${name}: ${problem}`);
         if (problems.length > 0) failed = true;
-        else console.log(summary);
+        else log(summary);
     }
     return failed ? 1 : 0;
 }
 
-main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
-    console.log(`::error::check-update-metadata.cjs failed: ${error.message}`);
-    process.exitCode = 1;
-});
+if (require.main === module) {
+    main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
+        console.log(`::error::check-update-metadata.cjs failed: ${error.message}`);
+        process.exitCode = 1;
+    });
+}
+
+module.exports = { checkMetadata, main };

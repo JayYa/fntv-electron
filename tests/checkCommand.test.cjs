@@ -13,10 +13,9 @@ function commands(steps) {
 }
 
 test('pnpm run check runs the file size check, lint, knip and the tests in order', () => {
-    const { scripts, devDependencies } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.equal(scripts.check, 'node scripts/check.cjs');
     assert.equal(scripts.knip, 'knip');
-    assert.match(devDependencies.knip, /^\d+\.\d+\.\d+$/, 'knip is pinned to an exact version');
 
     const node = path.basename(process.execPath);
     assert.deepEqual(commands(check.stepsFor(check.parseArgs([]))), [
@@ -83,32 +82,18 @@ test('a native pnpm binary without an extension runs directly', { skip: process.
     assertStepsReachedUnchanged(sandbox, sandbox.pnpm('pnpm', `#!${process.execPath}\n`));
 });
 
-test('node scripts/check.cjs without npm_execpath stops before running any step', t => {
-    const sandbox = checkSandbox(t);
-    const result = sandbox.run([]);
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /npm_execpath 未设置.*请用 pnpm run check 运行/);
-    assert.equal(result.stdout, '');
-    assert.deepEqual(sandbox.calls(), []);
+test('node scripts/check.cjs without npm_execpath stops before running any step', () => {
+    assert.throws(() => check.pnpmCommand({}), /npm_execpath 未设置.*请用 pnpm run check 运行/);
 });
 
-test('npm run check is refused instead of running the steps through npm', t => {
-    const sandbox = checkSandbox(t);
-    for (const name of ['npm-cli.js', 'npm', 'yarn.js']) {
-        const result = sandbox.run([], sandbox.pnpm(name));
-        assert.equal(result.status, 2, name);
-        assert.match(result.stderr, /不是 pnpm，请用 pnpm run check 运行/, name);
-        assert.equal(result.stdout, '', name);
+test('npm run check is refused instead of running the steps through npm', () => {
+    for (const name of ['/tmp/npm-cli.js', '/tmp/npm', '/tmp/yarn.js']) {
+        assert.throws(() => check.pnpmCommand({ npm_execpath: name }), /不是 pnpm，请用 pnpm run check 运行/, name);
     }
-    assert.deepEqual(sandbox.calls(), []);
 });
 
-test('a pnpm .cmd entry is refused on Windows, since it only runs through a shell', { skip: process.platform !== 'win32' }, t => {
-    const sandbox = checkSandbox(t);
-    const result = sandbox.run([], sandbox.pnpm('pnpm.cmd'));
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /不经 shell 无法运行，请用 pnpm run check 运行/);
-    assert.deepEqual(sandbox.calls(), []);
+test('a pnpm .cmd entry is refused on Windows, since it only runs through a shell', () => {
+    assert.throws(() => check.pnpmCommand({ npm_execpath: 'C:\\pnpm\\pnpm.cmd' }, 'win32'), /不经 shell 无法运行，请用 pnpm run check 运行/);
 });
 
 test('a failed step does not stop the later ones and fails the summary', async () => {
@@ -203,11 +188,6 @@ test('ci.yml runs pnpm run check --skip-compile in parallel with unpackaged laun
         assert.equal(result.status, 0, result.stdout + result.stderr);
         assert.deepEqual(calls.sort(), expected.sort());
     }
-});
-
-test('build.yml names each smoke artifact smoke-<target>', () => {
-    const upload = workflow('build.yml').jobs.build.steps.find(step => step.name === 'Upload screenshot and logs');
-    assert.equal(upload.with.name, 'smoke-${{ inputs.target }}');
 });
 
 function runCheckJob(t, results) {

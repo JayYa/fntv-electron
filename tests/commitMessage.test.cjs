@@ -5,19 +5,27 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const { validateMessage } = require('../scripts/check-commit-message.cjs');
+
 const script = path.resolve(__dirname, '..', 'scripts', 'check-commit-message.cjs');
 
 function checkTitle(title) {
-    return spawnSync(process.execPath, [script, '-'], { input: `${title}\n`, encoding: 'utf8' });
+    return validateMessage(`${title}\n`, '标题');
 }
 
-function checkMessageFile(t, message) {
+function checkMessageFile(_t, message) {
+    return validateMessage(message, '提交信息');
+}
+
+test('CLI reads a title from stdin and a commit message from a file', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-commit-msg-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const file = path.join(dir, 'COMMIT_EDITMSG');
-    fs.writeFileSync(file, message);
-    return spawnSync(process.execPath, [script, file], { encoding: 'utf8' });
-}
+    fs.writeFileSync(file, 'fix: 下载代理默认关闭\n');
+
+    assert.equal(spawnSync(process.execPath, [script, '-'], { input: 'feat: 播放：详情页播放键改用 MPV\n', encoding: 'utf8' }).status, 0);
+    assert.equal(spawnSync(process.execPath, [script, file], { encoding: 'utf8' }).status, 0);
+});
 
 test('conventional titles are accepted, internal types with or without scope', () => {
     for (const title of [

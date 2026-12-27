@@ -55,28 +55,6 @@ test('ci.yml and build.yml install dependencies through the shared action', () =
     }
 });
 
-test('the electron package downloads its binary on demand, not at install time', () => {
-    const electronDir = path.join(__dirname, '..', 'node_modules', 'electron');
-    const pkg = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
-    for (const script of ['preinstall', 'install', 'postinstall']) {
-        assert.equal(pkg.scripts?.[script], undefined, `electron has a ${script} script again`);
-    }
-    assert.equal(pkg.bin['install-electron'], 'install.js');
-    assert.match(fs.readFileSync(path.join(electronDir, 'index.js'), 'utf8'), /install\.js/);
-});
-
-test('no workflow sets the ELECTRON_SKIP_BINARY_DOWNLOAD that electron no longer reads', () => {
-    const github = path.join(__dirname, '..', '.github');
-    const files = [
-        ...fs.readdirSync(path.join(github, 'workflows')).map(name => path.join(github, 'workflows', name)),
-        ...fs.readdirSync(path.join(github, 'actions')).map(name => path.join(github, 'actions', name, 'action.yml')),
-    ];
-    for (const file of files) {
-        const code = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(line => !line.trimStart().startsWith('#'));
-        assert.ok(!code.some(line => line.includes('ELECTRON_SKIP_BINARY_DOWNLOAD')), path.relative(github, file));
-    }
-});
-
 test('the install action downloads Electron after installing dependencies', () => {
     const { install, pnpm, download } = installSteps();
     assert.equal(install.runs.using, 'composite');

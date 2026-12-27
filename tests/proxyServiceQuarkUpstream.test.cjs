@@ -72,28 +72,28 @@ test('quark passes the drive response headers to MPV without hop-by-hop headers 
 });
 
 test('quark keeps a slow but steady transfer going past the idle timeout', async (t) => {
-    const { play } = await quarkSetup(t, { handler: sizeThen(slowly(FILE, { chunkSize: 64 * 1024, intervalMs: 100 })) }, {}, { quarkIdleTimeoutMs: 300 });
+    const { play } = await quarkSetup(t, { handler: sizeThen(slowly(FILE, { chunkSize: 128 * 1024, intervalMs: 40 })) }, {}, { quarkIdleTimeoutMs: 120 });
     const started = Date.now();
 
     const response = await play({ Range: `bytes=0-${MIB - 1}` });
 
-    assert.ok(Date.now() - started > 1000);
+    assert.ok(Date.now() - started > 250);
     assert.equal(response.status, 206);
     assert.ok(response.body.equals(FILE.subarray(0, MIB)));
 });
 
 test('quark cuts the MPV connection when the drive stops sending in the middle of a chunk', async (t) => {
     const { play } = await quarkSetup(t, {
-        handler: sizeThen(slowly(FILE, { chunkSize: 64 * 1024, intervalMs: 50, stallAfter: 256 * 1024 })),
-    }, {}, { quarkIdleTimeoutMs: 300 });
+        handler: sizeThen(slowly(FILE, { chunkSize: 64 * 1024, intervalMs: 25, stallAfter: 256 * 1024 })),
+    }, {}, { quarkIdleTimeoutMs: 120 });
 
     await assert.rejects(play({ Range: `bytes=0-${MIB - 1}` }));
 });
 
 test('quark answers 502 when the drive sends no headers within the idle timeout', async (t) => {
     const { play } = await quarkSetup(t, {
-        handler: sizeThen(slowly(FILE, { chunkSize: MIB, intervalMs: 10, headerDelayMs: 2000 })),
-    }, {}, { quarkIdleTimeoutMs: 300 });
+        handler: sizeThen(slowly(FILE, { chunkSize: MIB, intervalMs: 10, headerDelayMs: 1000 })),
+    }, {}, { quarkIdleTimeoutMs: 120 });
 
     const response = await play({ Range: 'bytes=0-99' });
 

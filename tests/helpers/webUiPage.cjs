@@ -4,6 +4,14 @@ const vm = require('node:vm');
 const { Window } = require('happy-dom');
 
 const BUNDLE = path.resolve(__dirname, '..', '..', 'dest', 'preload', 'bundle.js');
+let cachedBundleScript = null;
+
+function bundleScript() {
+    if (!cachedBundleScript) {
+        cachedBundleScript = new vm.Script(fs.readFileSync(BUNDLE, 'utf8'), { filename: BUNDLE });
+    }
+    return cachedBundleScript;
+}
 
 function fakeIpcRenderer({ mpvPlayback }) {
     const sent = [];
@@ -65,7 +73,7 @@ async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'l
         },
         module: { exports: {} },
     });
-    vm.runInContext(fs.readFileSync(BUNDLE, 'utf8'), context);
+    bundleScript().runInContext(context);
 
     if (readyState === 'loading') {
         Object.defineProperty(document, 'readyState', { configurable: true, value: 'interactive' });

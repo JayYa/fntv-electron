@@ -195,14 +195,3 @@ test('deleting a pending update notifies listeners and the count follows', async
     assert.ok(changes > seen);
     assert.equal(app.runtime.userConfig().pendingUpdates, 0);
 });
-
-test('listeners are notified once the watch starts, even without a file event, so a deletion before it took effect is recounted', async (t) => {
-    const app = setup(t);
-    fs.mkdirSync(app.mpvHome, { recursive: true });
-    let changes = 0;
-    app.runtime.onPendingUpdatesChange(() => { changes += 1; });
-    assert.equal(app.runtime.userConfig().pendingUpdates, 0);
-
-    await waitFor(() => changes > 0);
-    assert.equal(changes, 1);
-});

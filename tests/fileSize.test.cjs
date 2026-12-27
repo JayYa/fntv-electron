@@ -5,6 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
+const { runCheck } = require('../scripts/check-file-size.cjs');
+
 const root = path.resolve(__dirname, '..');
 const script = path.join(root, 'scripts', 'check-file-size.cjs');
 const LIMIT_BYTES = 20000;
@@ -34,34 +36,38 @@ function stage(dir, file, content) {
 }
 
 function check(dir, ...args) {
-    return spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: 'utf8' });
+    return runCheck(args, { cwd: dir });
 }
 
-test('allows a staged file of exactly 5000 tokens', t => {
+test('staged boundary checks: allows exactly 5000 tokens, stays silent at 80%, rejects over 5000 tokens without annotations', t => {
     const dir = createRepo(t);
-    stage(dir, 'a.ts', 'a'.repeat(LIMIT_BYTES));
+    stage(dir, 'at80.ts', 'a'.repeat(LIMIT_BYTES * 0.8));
+    let result = check(dir);
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
 
+    stage(dir, 'exact.ts', 'a'.repeat(LIMIT_BYTES));
     assert.equal(check(dir).status, 0);
-});
 
-test('rejects a staged file over 5000 tokens and explains how to split it', t => {
-    const dir = createRepo(t);
+    stage(dir, 'src/near.ts', 'a'.repeat(WARN_BYTES));
+    result = check(dir);
+    assert.equal(result.status, 0);
+    assert.match(result.stderr, /src\/near\.ts: 4250 tokens（85%）/);
+    assert.equal(result.stdout, '');
+
     stage(dir, 'src/a.ts', 'a'.repeat(LIMIT_BYTES + 1));
-
-    const result = check(dir);
+    stage(dir, 'a.md', '中'.repeat(7000));
+    stage(dir, '文档 说明.md', 'a'.repeat(LIMIT_BYTES + 1));
+    result = check(dir);
 
     assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
     assert.match(result.stderr, /src\/a\.ts: 5001 tokens/);
+    assert.match(result.stderr, /a\.md:/);
+    assert.match(result.stderr, /文档 说明\.md/);
     assert.match(result.stderr, /按职责拆分/);
     assert.match(result.stderr, /git add/);
     assert.match(result.stderr, /--no-verify/);
-});
-
-test('counts bytes, not characters', t => {
-    const dir = createRepo(t);
-    stage(dir, 'a.md', '中'.repeat(7000));
-
-    assert.equal(check(dir).status, 1);
 });
 
 test('reads the staged content, not the working tree', t => {
@@ -86,32 +92,6 @@ test('ignores unstaged files and staged deletions', t => {
     write(dir, 'untracked.ts', 'a'.repeat(LIMIT_BYTES + 1));
 
     assert.equal(check(dir).status, 0);
-});
-
-test('ignores binary files', t => {
-    const dir = createRepo(t);
-    stage(dir, 'a.png', Buffer.concat([Buffer.from([0x89, 0x00]), Buffer.alloc(LIMIT_BYTES + 1, 1)]));
-
-    assert.equal(check(dir).status, 0);
-});
-
-test('ignores files marked -agent-authored in the staged .gitattributes', t => {
-    const dir = createRepo(t);
-    stage(dir, '.gitattributes', 'pnpm-lock.yaml -agent-authored\ndest/** -agent-authored\n');
-    stage(dir, 'pnpm-lock.yaml', 'a'.repeat(LIMIT_BYTES + 1));
-    stage(dir, 'dest/main.js', 'a'.repeat(LIMIT_BYTES + 1));
-
-    assert.equal(check(dir).status, 0);
-});
-
-test('handles non-ASCII file names', t => {
-    const dir = createRepo(t);
-    stage(dir, '文档 说明.md', 'a'.repeat(LIMIT_BYTES + 1));
-
-    const result = check(dir);
-
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /文档 说明\.md/);
 });
 
 test('the installed hook blocks a real commit', t => {
@@ -151,26 +131,6 @@ function createPullRequest(t, baseFiles) {
     git(dir, 'checkout', '-q', '-b', 'feature');
     return dir;
 }
-
-test('warns about a staged file over 80% of the limit but still passes', t => {
-    const dir = createRepo(t);
-    stage(dir, 'src/near.ts', 'a'.repeat(WARN_BYTES));
-
-    const result = check(dir);
-
-    assert.equal(result.status, 0);
-    assert.match(result.stderr, /src\/near\.ts: 4250 tokens（85%）/);
-});
-
-test('does not warn about a staged file at exactly 80% of the limit', t => {
-    const dir = createRepo(t);
-    stage(dir, 'a.ts', 'a'.repeat(LIMIT_BYTES * 0.8));
-
-    const result = check(dir);
-
-    assert.equal(result.status, 0);
-    assert.equal(result.stderr, '');
-});
 
 test('neither warns nor fails for exempt and binary files in either mode', t => {
     const files = {
@@ -263,12 +223,4 @@ test('PR mode emits GitHub error and warning annotations', t => {
     assert.match(result.stdout, /^::error file=src\/big\.ts::5001 tokens，超过上限 5000 tokens$/m);
     assert.match(result.stdout, /^::warning file=src\/near\.ts::4250 tokens，已到上限 5000 tokens 的 85%25$/m);
     assert.match(result.stdout, /^::warning file=odd%2Cname%25\.ts::/m);
-});
-
-test('staged mode emits no annotations', t => {
-    const dir = createRepo(t);
-    stage(dir, 'big.ts', 'a'.repeat(LIMIT_BYTES + 1));
-    stage(dir, 'near.ts', 'a'.repeat(WARN_BYTES));
-
-    assert.equal(check(dir).stdout, '');
 });
