@@ -10,6 +10,10 @@ const SETTLE_TIMEOUT_MS = 140;
 const HIDE_AFTER_TRIGGER_MS = 120;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
+const FLING_MIN_PEAK_DELTA = 28;
+const FLING_DECAY_FRAMES = 5;
+const FLING_MIN_STRICT_DROPS = 3;
+const FLING_DECAY_RATIO = 0.75;
 
 const HORIZONTAL_SCROLL_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
@@ -47,6 +51,10 @@ export function installSwipeNavigation(): void {
     let verticalDistance = 0;
     let pendingX = 0;
     let pendingY = 0;
+    let peakDelta = 0;
+    let prevSignedDelta = 0;
+    let decayFrames = 0;
+    let strictDrops = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
@@ -73,6 +81,10 @@ export function installSwipeNavigation(): void {
         verticalDistance = 0;
         pendingX = 0;
         pendingY = 0;
+        peakDelta = 0;
+        prevSignedDelta = 0;
+        decayFrames = 0;
+        strictDrops = 0;
     };
 
     const resetGesture = (): void => {
@@ -134,6 +146,28 @@ export function installSwipeNavigation(): void {
         indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
     };
 
+    const enteredFastFling = (signedDelta: number, deltaY: number): boolean => {
+        if (signedDelta > peakDelta) {
+            peakDelta = signedDelta;
+            decayFrames = 0;
+            strictDrops = 0;
+        } else if (signedDelta > 0 && Math.abs(deltaY) <= 1 && signedDelta <= prevSignedDelta) {
+            decayFrames += 1;
+            if (signedDelta < prevSignedDelta) strictDrops += 1;
+        } else {
+            decayFrames = 0;
+            strictDrops = 0;
+        }
+        prevSignedDelta = signedDelta;
+        return (
+            distance >= TRIGGER_THRESHOLD_PX
+            && peakDelta >= FLING_MIN_PEAK_DELTA
+            && decayFrames >= FLING_DECAY_FRAMES
+            && strictDrops >= FLING_MIN_STRICT_DROPS
+            && signedDelta <= peakDelta * FLING_DECAY_RATIO
+        );
+    };
+
     const onWheel = (event: WheelEvent): void => {
         if (Date.now() < cooldownUntil || Boolean(document.fullscreenElement) || hasModifierKey(event)) {
             lockOutGesture();
@@ -176,6 +210,10 @@ export function installSwipeNavigation(): void {
             direction = nextDirection;
             distance = absX;
             verticalDistance = absY;
+            peakDelta = absX;
+            prevSignedDelta = absX;
+            decayFrames = 0;
+            strictDrops = 0;
             renderIndicator();
             return;
         }
@@ -193,6 +231,9 @@ export function installSwipeNavigation(): void {
             return;
         }
         renderIndicator();
+        if (enteredFastFling(signedDelta, event.deltaY)) {
+            settleOnFingerLift();
+        }
     };
 
     onPush('navigation-state', (state) => {

@@ -29,13 +29,13 @@ Electron 的 `BrowserWindow` 不包含 Chrome 浏览器壳层的 `OverscrollHist
 
 ## 手势结算与抬手检测
 
-Electron 45 已移除旧版的 `scroll-touch-begin` / `scroll-touch-end` 事件（核对 `node_modules/electron/electron.d.ts`）。实机测试表明以下纯 `wheel` 启发式方案均不理想：
-- 等整个 `wheel` 事件流停顿再触发：触控板松手后的惯性滚动持续 1–3 秒，导致页面切换明显停滞。
-- 累计位移达阈值或检测到 `wheel` 减速就提前触发：手指尚未离开触控板就切页，缺少“拉出来确认、松手才切换”和反向回拉取消的余地；手指按住悬停时停顿超时也会误触发。
+Electron 45 已移除旧版的 `scroll-touch-begin` / `scroll-touch-end` 事件（核对 `node_modules/electron/electron.d.ts`）。实机测试表明以下单一方案均不理想：
+- 等整个 `wheel` 事件流停顿或只等 `gestureScrollEnd`：慢速停止抬手时 `gestureScrollEnd` 立即到达，但快速甩手抬起后 Chromium 浏览器侧 `FlingController` 接管惯性滚动（不转发 `gestureFlingStart`），`gestureScrollEnd` 会延后 2–3 秒直到惯性归零才发出，导致明显停滞。
+- 累计位移刚达阈值或靠 `tracking` 停顿超时触发：手指尚未离开触控板（按住悬停或慢拖）就会提前切页。
 
-因此严格采用**仅在抬手信号到达时结算**：
-- 主进程监听 `webContents` 的 `input-event`，在收到 `gestureFlingStart`（带惯性抬手）或 `gestureScrollEnd`（慢停抬手）时向网页端推送 `swipe-gesture-end`。
-- preload 处于 `tracking` 期间只更新指示器，不启停顿超时、不做减速猜测，手指未离开时绝不触发导航；收到 `swipe-gesture-end` 后立刻结算（达标即切页、未达标即缩回），并立即进入 `locked-out` 吞掉后续全部惯性 `wheel` 事件，直到惯性停顿 140ms 且冷却期满后解锁。窗口失焦（`blur`）时直接取消隐藏指示器。
+因此结合两条严格不误触的抬手路径：
+1. **慢速/悬停抬手**：主进程监听 `webContents` 的 `input-event`，收到 `gestureFlingStart` 或 `gestureScrollEnd` 时向网页端推送 `swipe-gesture-end`；preload 在 `tracking` 期间不启停顿超时，手指按住悬停或慢拖绝不触发，抬手即结算。
+2. **快速甩手抬起（Fling 惯性期）**：仅当累计位移已达阈值（120px）、出现高速峰值（单帧 `≥ 28px`）且随后连续 5 帧纯水平非递增衰减（至少 3 次严格递减并回落至峰值 75% 以下）时，判定已进入系统惯性滑行阶段，立即结算并进入 `locked-out` 吞掉剩余数秒惯性尾巴。窗口失焦（`blur`）时直接取消隐藏指示器。
 
 ## 备选方案
 

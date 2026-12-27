@@ -14,25 +14,22 @@ function setHorizontalOverflow(element, { scrollWidth, clientWidth }) {
     Object.defineProperty(element, 'clientWidth', { configurable: true, value: clientWidth });
 }
 
-test('two-finger swipe right never triggers while fingers remain on trackpad and navigates on finger lift', async (t) => {
+test('slow drag and hold never triggers while fingers remain on trackpad and navigates on finger lift', async (t) => {
     const page = await openWebUiPage(t, {
         url: WEB_UI_URL,
         html: '<main id="content">Movie</main>',
         navigationState: { canGoBack: true, canGoForward: false },
     });
 
-    page.wheel('#content', { deltaX: -60, deltaY: 0 });
+    for (const deltaX of [-20, -20, -20, -20, -20, -18, -16, -14, -12, -10]) {
+        page.wheel('#content', { deltaX, deltaY: 0 });
+    }
     const indicator = page.document.getElementById('fntv-swipe-indicator');
     assert.ok(indicator);
     assert.equal(indicator.dataset.visible, 'true');
     assert.equal(indicator.dataset.direction, 'back');
-    assert.equal(indicator.dataset.ready, 'false');
-
-    page.wheel('#content', { deltaX: -80, deltaY: 0 });
-    for (const deltaX of [-40, -30, -20, -12, -8]) {
-        page.wheel('#content', { deltaX, deltaY: 0 });
-    }
     assert.equal(indicator.dataset.ready, 'true');
+
     await delay(250);
     assert.deepEqual(page.navigations(), []);
     assert.equal(indicator.dataset.visible, 'true');
@@ -46,6 +43,30 @@ test('two-finger swipe right never triggers while fingers remain on trackpad and
     }
     assert.deepEqual(page.navigations(), ['back']);
     assert.equal(indicator.dataset.visible, 'false');
+});
+
+test('constant fast drag without lifting does not trigger, while fast fling decay triggers immediately and absorbs tail', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: false },
+    });
+
+    for (let i = 0; i < 6; i += 1) {
+        page.wheel('#content', { deltaX: -35, deltaY: 0 });
+    }
+    assert.deepEqual(page.navigations(), []);
+
+    for (const deltaX of [-48, -42, -37, -33, -29, -25]) {
+        page.wheel('#content', { deltaX, deltaY: 0 });
+    }
+    assert.deepEqual(page.navigations(), ['back']);
+
+    for (let i = 0; i < 6; i += 1) {
+        await delay(90);
+        page.wheel('#content', { deltaX: -12, deltaY: 0 });
+    }
+    assert.deepEqual(page.navigations(), ['back']);
 });
 
 test('two-finger swipe left triggers forward navigation on finger lift when canGoForward is true', async (t) => {
