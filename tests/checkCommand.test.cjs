@@ -93,7 +93,7 @@ test('npm run check is refused instead of running the steps through npm', () => 
 });
 
 test('a pnpm .cmd entry is refused on Windows, since it only runs through a shell', () => {
-    assert.throws(() => check.pnpmCommand({ npm_execpath: 'C:\\pnpm\\pnpm.cmd' }, 'win32'), /不经 shell 无法运行，请用 pnpm run check 运行/);
+    assert.throws(() => check.pnpmCommand({ npm_execpath: '/pnpm/pnpm.cmd' }, 'win32'), /不经 shell 无法运行，请用 pnpm run check 运行/);
 });
 
 test('a failed step does not stop the later ones and fails the summary', async () => {
