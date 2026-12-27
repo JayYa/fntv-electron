@@ -20,6 +20,8 @@ export const REQUEST_CALLERS = {
     'check-update': 'loginPage',
     'get-version': 'loginPage',
     'play-movie': 'webUi',
+    'get-navigation-state': 'webUi',
+    'navigate-history': 'webUi',
     'get-preferences': 'both',
     'window-minimize': 'both',
     'window-maximize': 'both',
@@ -34,6 +36,7 @@ export type RequestChannel = keyof typeof REQUEST_CALLERS;
 export const PUSH_RECEIVERS = {
     'preferences-snapshot': 'loginPage',
     'web-ui-refresh': 'webUi',
+    'navigation-state': 'webUi',
 } as const satisfies Record<string, Endpoint>;
 
 export type PushChannel = keyof typeof PUSH_RECEIVERS;
@@ -57,6 +60,13 @@ export type SavePreferencesResult = { success: true; preferences: PreferencesSna
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+export type NavigationDirection = 'back' | 'forward';
+
+export interface NavigationState {
+    canGoBack: boolean;
+    canGoForward: boolean;
+}
+
 export interface Requests {
     'login': { payload: LoginRequest; result: LoginReply };
     'get-config': { payload: undefined; result: LoginPageConfig };
@@ -69,6 +79,8 @@ export interface Requests {
     'check-update': { payload: undefined; result: void };
     'get-version': { payload: undefined; result: { version: string; name: string } };
     'play-movie': { payload: PlayRequest; result: void };
+    'get-navigation-state': { payload: undefined; result: NavigationState };
+    'navigate-history': { payload: NavigationDirection; result: void };
     'get-preferences': { payload: undefined; result: PreferencesSnapshot };
     'window-minimize': { payload: undefined; result: void };
     'window-maximize': { payload: undefined; result: void };
@@ -81,6 +93,7 @@ export interface Requests {
 export interface Pushes {
     'preferences-snapshot': PreferencesSnapshot;
     'web-ui-refresh': undefined;
+    'navigation-state': NavigationState;
 }
 
 export type Payload<C extends RequestChannel> = Requests[C]['payload'];

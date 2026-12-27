@@ -1,0 +1,156 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { openWebUiPage } = require('./helpers/webUiPage.cjs');
+
+const WEB_UI_URL = 'https://nas.example:5667/v/movie/123';
+const LOGIN_URL = 'file:///C:/app/resource/login/index.html';
+
+function delay(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function setHorizontalOverflow(element, { scrollWidth, clientWidth }) {
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: scrollWidth });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: clientWidth });
+}
+
+test('two-finger swipe right triggers back navigation with visual indicator and settles cleanly', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: false },
+    });
+
+    page.wheel('#content', { deltaX: -60, deltaY: 0 });
+    const indicator = page.document.getElementById('fntv-swipe-indicator');
+    assert.ok(indicator);
+    assert.equal(indicator.dataset.visible, 'true');
+    assert.equal(indicator.dataset.direction, 'back');
+    assert.equal(indicator.dataset.ready, 'false');
+
+    page.wheel('#content', { deltaX: -80, deltaY: 0 });
+    assert.equal(indicator.dataset.ready, 'true');
+    assert.deepEqual(page.navigations(), []);
+
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+    assert.equal(indicator.dataset.visible, 'false');
+});
+
+test('two-finger swipe left triggers forward navigation when canGoForward is true', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: false, canGoForward: false },
+    });
+
+    page.wheel('#content', { deltaX: 160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+    assert.equal(page.document.getElementById('fntv-swipe-indicator'), null);
+
+    page.push('navigation-state', { canGoBack: false, canGoForward: true });
+    page.wheel('#content', { deltaX: 160, deltaY: 0 });
+    const indicator = page.document.getElementById('fntv-swipe-indicator');
+    assert.equal(indicator.dataset.visible, 'true');
+    assert.equal(indicator.dataset.direction, 'forward');
+    assert.equal(indicator.dataset.ready, 'true');
+
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['forward']);
+});
+
+test('pulling back below threshold cancels navigation', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    page.wheel('#content', { deltaX: -150, deltaY: 0 });
+    page.wheel('#content', { deltaX: 100, deltaY: 0 });
+    const indicator = page.document.getElementById('fntv-swipe-indicator');
+    assert.equal(indicator.dataset.ready, 'false');
+
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+    assert.equal(indicator.dataset.visible, 'false');
+});
+
+test('cooldown ignores trailing momentum wheel events immediately after navigation', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    page.wheel('#content', { deltaX: -150, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+
+    page.wheel('#content', { deltaX: -150, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+});
+
+test('blocks swipe navigation inside horizontally overflowing containers but allows non-overflowing auto containers', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: `
+            <div id="rail" style="overflow-x: auto"><span id="poster">Poster</span></div>
+            <div id="short-rail" style="overflow-x: auto"><span id="short-poster">Poster</span></div>
+        `,
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    setHorizontalOverflow(page.document.getElementById('rail'), { scrollWidth: 800, clientWidth: 400 });
+    setHorizontalOverflow(page.document.getElementById('short-rail'), { scrollWidth: 400, clientWidth: 400 });
+
+    page.wheel('#poster', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+
+    page.wheel('#short-poster', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), ['back']);
+});
+
+test('ignores swipes during fullscreen, with modifier keys, or when vertical scrolling dominates', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: WEB_UI_URL,
+        html: '<main id="content">Movie</main>',
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    Object.defineProperty(page.document, 'fullscreenElement', {
+        configurable: true,
+        get: () => page.document.getElementById('content'),
+    });
+    page.wheel('#content', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+
+    Object.defineProperty(page.document, 'fullscreenElement', { configurable: true, get: () => null });
+    page.wheel('#content', { deltaX: -160, deltaY: 0, shiftKey: true });
+    page.wheel('#content', { deltaX: -160, deltaY: 0, ctrlKey: true });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+
+    page.wheel('#content', { deltaX: -20, deltaY: 80 });
+    page.wheel('#content', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+});
+
+test('login page never activates swipe navigation or queries navigation state', async (t) => {
+    const page = await openWebUiPage(t, {
+        url: LOGIN_URL,
+        html: '<main id="login">Login</main>',
+        navigationState: { canGoBack: true, canGoForward: true },
+    });
+
+    assert.equal(page.sentChannels().includes('get-navigation-state'), false);
+    page.wheel('#login', { deltaX: -160, deltaY: 0 });
+    await delay(180);
+    assert.deepEqual(page.navigations(), []);
+});

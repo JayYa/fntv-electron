@@ -1,9 +1,18 @@
 import { mainWindow } from '../common/mainWindow';
 import { platformBehavior } from '../../public/platform';
+import type { NavigationDirection } from '../../public/ipcChannels';
 import * as log from '../../modules/logger';
-import { type ChannelHandlers, noPayload } from './adapter';
+import { type ChannelHandlers, InvalidPayload, noPayload } from './adapter';
 
-export const windowHandlers: Pick<ChannelHandlers, 'window-minimize' | 'window-maximize' | 'window-close' | 'get-title-bar'> = {
+function parseDirection(raw: unknown): NavigationDirection {
+    if (raw === 'back' || raw === 'forward') return raw;
+    throw new InvalidPayload('导航方向必须是 back 或 forward');
+}
+
+export const windowHandlers: Pick<
+    ChannelHandlers,
+    'window-minimize' | 'window-maximize' | 'window-close' | 'get-title-bar' | 'get-navigation-state' | 'navigate-history'
+> = {
     'window-minimize': {
         parse: noPayload,
         handle() {
@@ -26,4 +35,14 @@ export const windowHandlers: Pick<ChannelHandlers, 'window-minimize' | 'window-m
         },
     },
     'get-title-bar': { parse: noPayload, handle: () => platformBehavior().titleBar },
+    'get-navigation-state': {
+        parse: noPayload,
+        handle: () => mainWindow.navigationState(),
+    },
+    'navigate-history': {
+        parse: parseDirection,
+        handle(direction) {
+            mainWindow.navigateHistory(direction);
+        },
+    },
 };

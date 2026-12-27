@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+
+function createFakeWebContents(initialUrl = '') {
+    const emitter = new EventEmitter();
+    let entries = initialUrl ? [initialUrl] : [];
+    let index = entries.length - 1;
+    let clearedCount = 0;
+    const calls = [];
+
+    const navigationHistory = {
+        canGoBack: () => index > 0,
+        canGoForward: () => index >= 0 && index < entries.length - 1,
+        goBack() {
+            calls.push('goBack');
+            if (index > 0) index -= 1;
+        },
+        goForward() {
+            calls.push('goForward');
+            if (index < entries.length - 1) index += 1;
+        },
+        clear() {
+            clearedCount += 1;
+            entries = index >= 0 ? [entries[index]] : [];
+            index = entries.length - 1;
+        },
+    };
+
+    const webContents = Object.assign(emitter, {
+        navigationHistory,
+        isDestroyed: () => false,
+    });
+
+    function navigate(url, { inPage = false } = {}) {
+        entries = entries.slice(0, index + 1);
+        entries.push(url);
+        index = entries.length - 1;
+        emitter.emit(inPage ? 'did-navigate-in-page' : 'did-navigate', {}, url);
+    }
+
+    return {
+        webContents,
+        navigate,
+        calls,
+        clearedCount: () => clearedCount,
+    };
+}
+
+const LOGIN_URL = 'file:///C:/app/resource/login/index.html';
+const isLoginPageUrl = (url) => url === LOGIN_URL;
+
+test('clears navigation history when switching between login page and web UI', () => {
+    const { attachSwipeNavigation } = require('../dest/main/common/swipeNavigation.js');
+    const fake = createFakeWebContents();
+    const pushed = [];
+    attachSwipeNavigation(fake.webContents, {
+        isLoginPageUrl,
+        pushState: (state) => pushed.push(state),
+    });
+
+    fake.navigate(LOGIN_URL);
+    assert.equal(fake.clearedCount(), 0);
+    assert.deepEqual(pushed, []);
+
+    fake.navigate('https://nas.example/v');
+    assert.equal(fake.clearedCount(), 1);
+    assert.deepEqual(pushed, [{ canGoBack: false, canGoForward: false }]);
+
+    fake.navigate('https://nas.example/v/movie/1', { inPage: true });
+    assert.equal(fake.clearedCount(), 1);
+    assert.deepEqual(pushed.at(-1), { canGoBack: true, canGoForward: false });
+
+    fake.navigate(LOGIN_URL);
+    assert.equal(fake.clearedCount(), 2);
+    assert.equal(pushed.length, 2);
+});
+
+test('navigateHistory only invokes goBack or goForward when the direction is available', () => {
+    const { navigateHistory, readNavigationState } = require('../dest/main/common/swipeNavigation.js');
+    const fake = createFakeWebContents('https://nas.example/v');
+
+    assert.deepEqual(readNavigationState(fake.webContents), { canGoBack: false, canGoForward: false });
+    navigateHistory(fake.webContents, 'back');
+    navigateHistory(fake.webContents, 'forward');
+    assert.deepEqual(fake.calls, []);
+
+    fake.navigate('https://nas.example/v/movie/1', { inPage: true });
+    assert.deepEqual(readNavigationState(fake.webContents), { canGoBack: true, canGoForward: false });
+    navigateHistory(fake.webContents, 'back');
+    assert.deepEqual(fake.calls, ['goBack']);
+    assert.deepEqual(readNavigationState(fake.webContents), { canGoBack: false, canGoForward: true });
+
+    navigateHistory(fake.webContents, 'forward');
+    assert.deepEqual(fake.calls, ['goBack', 'goForward']);
+    assert.deepEqual(readNavigationState(fake.webContents), { canGoBack: true, canGoForward: false });
+});

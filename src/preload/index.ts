@@ -3,11 +3,12 @@ import preloadLogger from './core/logger';
 import { HookType, runHooks } from './core/hooks';
 import './loginPageApi';
 
+import './plugins/swipeNavigation';
 import './plugins/takeover';
 import './plugins/titlebar';
 import './plugins/webUiRefresh';
 
-const PLUGINS = ['takeover', 'titlebar', 'webUiRefresh'];
+const PLUGINS = ['swipeNavigation', 'takeover', 'titlebar', 'webUiRefresh'];
 
 function startHooks(): void {
     runHooks(HookType.OnReady);

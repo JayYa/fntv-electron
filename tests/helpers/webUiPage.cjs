@@ -5,7 +5,7 @@ const { Window } = require('happy-dom');
 
 const BUNDLE = path.resolve(__dirname, '..', '..', 'dest', 'preload', 'bundle.js');
 
-function fakeIpcRenderer({ mpvPlayback }) {
+function fakeIpcRenderer({ mpvPlayback, navigationState }) {
     const sent = [];
     const listeners = new Map();
     const snapshot = { appDownloadProxy: { enabled: false, proxyUrl: 'https://gh-proxy.com/' }, mpvPlayback, defaultProxyUrl: 'https://gh-proxy.com/' };
@@ -18,6 +18,7 @@ function fakeIpcRenderer({ mpvPlayback }) {
         ipcRenderer: {
             invoke(channel, payload) {
                 sent.push({ channel, payload });
+                if (channel === 'get-navigation-state') return Promise.resolve(navigationState);
                 if (channel !== 'get-preferences') return Promise.resolve(undefined);
                 return mpvPlayback === 'no reply' ? new Promise(() => {}) : Promise.resolve(snapshot);
             },
@@ -36,23 +37,31 @@ function settle() {
     return new Promise(resolve => setImmediate(resolve));
 }
 
-async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'loading' }) {
+async function openWebUiPage(t, {
+    url,
+    html,
+    mpvPlayback = true,
+    readyState = 'loading',
+    navigationState = { canGoBack: false, canGoForward: false },
+}) {
     const window = new Window({ url });
     t.after(() => window.happyDOM.close());
     const { document } = window;
     document.body.innerHTML = html;
     Object.defineProperty(document, 'readyState', { configurable: true, value: readyState });
 
-    const { sent, push, ipcRenderer } = fakeIpcRenderer({ mpvPlayback });
+    const { sent, push, ipcRenderer } = fakeIpcRenderer({ mpvPlayback, navigationState });
     const exposed = {};
     const context = vm.createContext({
         window,
         document,
+        Node: window.Node,
         Element: window.Element,
         HTMLElement: window.HTMLElement,
         HTMLAnchorElement: window.HTMLAnchorElement,
         HTMLButtonElement: window.HTMLButtonElement,
         MouseEvent: window.MouseEvent,
+        WheelEvent: window.WheelEvent,
         MutationObserver: window.MutationObserver,
         PopStateEvent: window.PopStateEvent,
         URL,
@@ -95,6 +104,17 @@ async function openWebUiPage(t, { url, html, mpvPlayback = true, readyState = 'l
         plays: () => sent
             .filter(message => message.channel === 'play-movie')
             .map(message => JSON.parse(JSON.stringify(message.payload))),
+        navigations: () => sent
+            .filter(message => message.channel === 'navigate-history')
+            .map(message => message.payload),
+        sentChannels: () => sent.map(message => message.channel),
+        wheel(selector, init) {
+            const event = new window.WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+            for (const key of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey']) {
+                Object.defineProperty(event, key, { configurable: true, value: Boolean(init?.[key]) });
+            }
+            dispatch(selector, event);
+        },
         nativeClicks(selector) {
             const clicks = [];
             element(selector).addEventListener('click', event => clicks.push(event));

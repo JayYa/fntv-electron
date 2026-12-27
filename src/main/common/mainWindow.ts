@@ -9,7 +9,9 @@ import type { DownloadProgress } from '../../modules/updater/inAppUpdate';
 import { closeBehaviorMenuItem, followCloseBehavior, type ShowTrayBalloon } from './closeBehavior';
 import { push } from '../ipc/adapter';
 import { isLoginPageUrl } from './loginPage';
+import { attachSwipeNavigation, navigateHistory as navigateWebContentsHistory, readNavigationState } from './swipeNavigation';
 import { WEB_UI_SESSION_PARTITION } from './webUiSession';
+import type { NavigationDirection, NavigationState } from '../../public/ipcChannels';
 import { DisplayLayout, Rect, WindowPlacement, loadWindowPlacement, saveWindowPlacement } from './windowState';
 
 const behavior = platformBehavior();
@@ -162,6 +164,12 @@ export const mainWindow = {
         followPreferences(window);
         followDownloadProgress(window, deps.downloadProgress);
         listenForSystemShutdown(window);
+        attachSwipeNavigation(window.webContents, {
+            isLoginPageUrl,
+            pushState(state: NavigationState): void {
+                if (!window.isDestroyed()) push(window.webContents, 'navigation-state', state);
+            },
+        });
     },
 
     window(): BrowserWindow {
@@ -186,6 +194,14 @@ export const mainWindow = {
 
     close(): void {
         current().close();
+    },
+
+    navigationState(): NavigationState {
+        return readNavigationState(current().webContents);
+    },
+
+    navigateHistory(direction: NavigationDirection): void {
+        navigateWebContentsHistory(current().webContents, direction);
     },
 
     refreshWebUi(): void {
