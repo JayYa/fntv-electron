@@ -75,33 +75,27 @@ test('when the API is rate-limited the release page redirect still finds the new
     assert.match(info.releaseNotes, /Release 页面/);
 });
 
-test('the fallback download link for Linux x64 uses the x86_64 AppImage name', async (t) => {
+test('the fallback download link uses platform asset naming and respects the download proxy', async (t) => {
     simulateHost(t, 'linux', 'x64');
-    const { checker } = setupUpdateChecker(t, {
+    const linuxChecker = setupUpdateChecker(t, {
         respond: (url, init) => {
             if (url === LATEST_RELEASE_URL) return rateLimited();
             return releasePageRedirect('v2.7.0')(init);
         },
     });
+    const linuxInfo = await linuxChecker.checker.checkForUpdates();
+    assert.equal(path.posix.basename(linuxInfo.downloadUrl), 'FNMedia_2.7.0_linux_x86_64.AppImage');
 
-    const { downloadUrl } = await checker.checkForUpdates();
-
-    assert.equal(path.posix.basename(downloadUrl), 'FNMedia_2.7.0_linux_x86_64.AppImage');
-});
-
-test('the fallback download link goes through the download proxy when it is enabled', async (t) => {
     simulateHost(t, 'darwin', 'arm64');
-    const { checker } = setupUpdateChecker(t, {
+    const proxyChecker = setupUpdateChecker(t, {
         config: { downloadProxyEnabled: true, downloadProxy: 'https://proxy.example/' },
         respond: (url, init) => {
             if (url === LATEST_RELEASE_URL) return rateLimited();
             return releasePageRedirect('v2.7.0')(init);
         },
     });
-
-    const { downloadUrl } = await checker.checkForUpdates();
-
-    assert.equal(downloadUrl, 'https://proxy.example/https://github.com/JayYa/fntv-electron/releases/download/v2.7.0/FNMedia_2.7.0_mac_arm64.dmg');
+    const proxyInfo = await proxyChecker.checker.checkForUpdates();
+    assert.equal(proxyInfo.downloadUrl, 'https://proxy.example/https://github.com/JayYa/fntv-electron/releases/download/v2.7.0/FNMedia_2.7.0_mac_arm64.dmg');
 });
 
 test('the fallback reports no update when the redirect points at the current version', async (t) => {
@@ -134,6 +128,7 @@ test('checks before the rate limit resets skip the API and use the release page'
 });
 
 test('a network failure still retries the API before falling back', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const { checker, requests } = setupUpdateChecker(t, {
         respond: (url, init) => {
             if (url === LATEST_RELEASE_URL) throw networkError();
@@ -141,7 +136,14 @@ test('a network failure still retries the API before falling back', async (t) =>
         },
     });
 
-    const info = await checker.checkForUpdates();
+    const pending = checker.checkForUpdates();
+    let settled = false;
+    pending.then(() => { settled = true; }, () => { settled = true; });
+    for (let i = 0; i < 20 && !settled; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!settled) t.mock.timers.tick(5000);
+    }
+    const info = await pending;
 
     assert.equal(apiCount(requests), 4);
     assert.equal(info.latestVersion, '2.7.0');

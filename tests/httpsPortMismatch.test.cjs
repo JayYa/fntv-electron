@@ -77,7 +77,7 @@ function setupLogin(t, onConnection = () => {}) {
     };
 }
 
-test('login over HTTPS to an HTTP port tells the user to check the HTTPS setting and logs the raw error', async (t) => {
+test('login over HTTPS to an HTTP port fails on the first attempt with a clear message and logs the raw error', async (t) => {
     const login = setupLogin(t);
 
     const reply = await login.login();
@@ -86,15 +86,8 @@ test('login over HTTPS to an HTTP port tells the user to check the HTTPS setting
         ok: false,
         error: { title: '登录失败', message: '无法用 HTTPS 连接到服务器，请检查 HTTPS 设置和端口。' },
     });
-    assert.match(login.log(), /wrong version number/);
-});
-
-test('login stops at the first attempt when HTTPS reaches an HTTP port', async (t) => {
-    const login = setupLogin(t);
-
-    await login.login();
-
     assert.equal(login.connections(), 1);
+    assert.match(login.log(), /wrong version number/);
 });
 
 test('login still retries connection failures that can recover', async (t) => {

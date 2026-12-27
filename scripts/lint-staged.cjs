@@ -27,9 +27,14 @@ function stagedContent(file) {
     return execFileSync('git', ['show', `:${file}`], { cwd: ROOT, maxBuffer: 1024 * 1024 * 1024 }).toString('utf8');
 }
 
+let cachedEslint = null;
+
 async function lintEntries(entries) {
-    const { ESLint } = require('eslint');
-    const eslint = new ESLint({ cwd: ROOT });
+    if (!cachedEslint) {
+        const { ESLint } = require('eslint');
+        cachedEslint = new ESLint({ cwd: ROOT });
+    }
+    const eslint = cachedEslint;
     const results = [];
     for (const { file, content } of entries) {
         const filePath = path.join(ROOT, file);

@@ -6,7 +6,7 @@ const { startFakeDirectLink, directLinkStream } = require('./helpers/fakeDirectL
 const { MEDIA, startProxy, get, sessionInput } = require('./helpers/proxyService.cjs');
 
 const CLOUD_115 = 3;
-const INTERVAL_MS = 200;
+const INTERVAL_MS = 80;
 
 async function directLinkSetup(t, streamOptions = {}, driveOptions = {}) {
     const drive = await startFakeDirectLink(t, { media: MEDIA, ...driveOptions });

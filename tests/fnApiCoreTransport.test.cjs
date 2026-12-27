@@ -38,12 +38,12 @@ test('a NAS that goes quiet longer than the timeout is reported as a failure, wh
             const part = parts.shift();
             if (part === undefined) return res.end();
             res.write(part);
-            setTimeout(next, 150);
+            setTimeout(next, 45);
         };
         next();
     });
     const baseUrl = `http://127.0.0.1:${await listen(t, server)}`;
-    const call = (path, expect) => request(nasContext(), { baseUrl, path, method: HttpMethod.GET, token: 'token-1', timeout: 300, retries: 0, expect });
+    const call = (path, expect) => request(nasContext(), { baseUrl, path, method: HttpMethod.GET, token: 'token-1', timeout: 120, retries: 0, expect });
 
     const quiet = await call('/v/api/v1/user/info/quiet');
     assert.equal(quiet.ok, false);

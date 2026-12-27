@@ -45,12 +45,12 @@ function stripAnsi(text) {
     return text.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
-function pnpmCommand() {
-    const entry = process.env.npm_execpath;
+function pnpmCommand(env = process.env, platform = process.platform) {
+    const entry = env.npm_execpath;
     if (!entry) throw new Error('找不到 pnpm 的入口（npm_execpath 未设置），请用 pnpm run check 运行');
     if (!/^pnpm/i.test(path.basename(entry))) throw new Error(`npm_execpath 指向 ${entry}，不是 pnpm，请用 pnpm run check 运行`);
     if (/\.[cm]?js$/i.test(entry)) return { file: process.execPath, args: [entry] };
-    if (process.platform !== 'win32' || /\.exe$/i.test(entry)) return { file: entry, args: [] };
+    if (platform !== 'win32' || /\.exe$/i.test(entry)) return { file: entry, args: [] };
     throw new Error(`pnpm 的入口 ${entry} 既不是 JS 文件也不是 .exe，不经 shell 无法运行，请用 pnpm run check 运行`);
 }
 
@@ -138,4 +138,4 @@ async function main(args) {
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
 
-module.exports = { logText, parseArgs, runSteps, stepsFor, summary };
+module.exports = { logText, parseArgs, pnpmCommand, runSteps, stepsFor, summary };

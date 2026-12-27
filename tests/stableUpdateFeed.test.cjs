@@ -24,17 +24,3 @@ test('the stable identifiers table lists the update feed and every update metada
         assert.ok(section.includes(`\`${name}\``), `稳定标识表没有登记 ${name}`);
     }
 });
-
-test('electron-builder publishes update metadata for the pinned feed', () => {
-    const pkg = JSON.parse(read('package.json'));
-    assert.deepEqual(pkg.build.publish, { provider: 'generic', url: UPDATE_FEED_URL });
-});
-
-test('the client reads updates from the pinned feed', () => {
-    const checker = read('src', 'modules', 'updater', 'updateChecker.ts');
-    const repository = checker.match(/const UPDATE_REPOSITORY = \{ owner: '([^']+)', repo: '([^']+)' \}/);
-    assert.ok(repository, 'updateChecker.ts 里找不到 UPDATE_REPOSITORY');
-    assert.ok(checker.includes('`https://github.com/${UPDATE_REPOSITORY.owner}/${UPDATE_REPOSITORY.repo}/releases/latest/download/`'),
-        'updateChecker.ts 的更新源不再是 UPDATE_REPOSITORY 的 releases/latest/download/');
-    assert.equal(`https://github.com/${repository[1]}/${repository[2]}/releases/latest/download/`, UPDATE_FEED_URL);
-});

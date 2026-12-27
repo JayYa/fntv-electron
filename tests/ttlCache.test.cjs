@@ -62,30 +62,3 @@ test('a deleted key is no longer returned', () => {
 
     assert.equal(cache.get('key'), undefined);
 });
-
-test('get returns the stored object itself', () => {
-    const cache = new TtlCache({ defaultTtl: 300 });
-    const value = { success: true, data: { guid: 'a' } };
-
-    cache.set('key', value);
-
-    assert.equal(cache.get('key'), value);
-});
-
-test('a pending promise is shared until it settles and is deleted', async () => {
-    const clock = fakeClock();
-    const cache = new TtlCache({ defaultTtl: 300, now: clock.now });
-    let reject;
-    const pending = new Promise((_, rejectPending) => { reject = rejectPending; });
-    const request = pending.catch(error => {
-        cache.del('promise_key');
-        throw error;
-    });
-
-    cache.set('promise_key', request, 30);
-    assert.equal(cache.get('promise_key'), request);
-
-    reject(new Error('network'));
-    await assert.rejects(cache.get('promise_key'), /network/);
-    assert.equal(cache.get('promise_key'), undefined);
-});

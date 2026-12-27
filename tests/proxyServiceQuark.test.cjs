@@ -213,7 +213,7 @@ test('quark fetches concurrent MPV requests from the drive at the same time, one
             setTimeout(() => {
                 active -= 1;
                 serveBytes(req, res, FILE);
-            }, 200);
+            }, 60);
         },
     });
     await play({ Range: 'bytes=0-0' });

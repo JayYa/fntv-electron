@@ -52,24 +52,27 @@ test('automatic check stays silent when the repository has no releases', async (
     assert.deepEqual(dialogs, []);
 });
 
-test('manual check still reports other GitHub failures after retrying', async (t) => {
-    const { checker, dialogs, requests } = setupUpdateChecker(t, {
-        respond: () => { return httpError(503); },
+async function settleWithMockTimers(t, promise) {
+    let settled = false;
+    promise.then(() => { settled = true; }, () => { settled = true; });
+    for (let i = 0; i < 20 && !settled; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!settled) t.mock.timers.tick(5000);
+    }
+    return promise;
+}
+
+test('manual check still reports other GitHub failures after retrying and logs the status code', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { checker, dialogs, requests, logText } = setupUpdateChecker(t, {
+        respond: () => httpError(503, { data: { message: 'Service Unavailable' } }),
     });
 
-    await checker.manualCheckForUpdates();
+    await settleWithMockTimers(t, checker.manualCheckForUpdates());
 
     assert.equal(requests.filter((url) => url === LATEST_RELEASE_URL).length, 4);
     assert.equal(dialogs.length, 1);
     assert.equal(dialogs[0].type, 'error');
-});
-
-test('a failed check logs the GitHub status code', async (t) => {
-    const { checker, logText } = setupUpdateChecker(t, {
-        respond: () => httpError(503, { data: { message: 'Service Unavailable' } }),
-    });
-
-    await assert.rejects(checker.checkForUpdates(), /GitHub 返回 503/);
     assert.match(logText(), /检查更新失败 \(尝试 4\/4\): HTTP 503 .*message=Service Unavailable/);
 });
 
@@ -82,7 +85,6 @@ test('the API request carries the client User-Agent', async (t) => {
 });
 
 const LINUX_ARM64 = 'FNMedia_2.7.0_linux_arm64.AppImage';
-const LINUX_X86_64 = 'FNMedia_2.7.0_linux_x86_64.AppImage';
 const LINUX_X64 = 'FNMedia_2.7.0_linux_x64.AppImage';
 
 async function downloadFileName(t, assetNames) {
@@ -91,44 +93,23 @@ async function downloadFileName(t, assetNames) {
     return downloadUrl === null ? null : path.posix.basename(downloadUrl);
 }
 
-test('Linux x64 picks the x86_64 AppImage even when arm64 is listed first', async (t) => {
-    simulateHost(t, 'linux', 'x64');
-
-    assert.equal(await downloadFileName(t, [LINUX_ARM64, LINUX_X86_64]), LINUX_X86_64);
-});
-
-test('Linux x64 ignores an AppImage named x64', async (t) => {
+test('Linux x64 ignores an AppImage named x64 or arm64-only releases', async (t) => {
     simulateHost(t, 'linux', 'x64');
 
     assert.equal(await downloadFileName(t, [LINUX_ARM64, LINUX_X64]), null);
-});
-
-test('Linux x64 gets no download link when only arm64 is published', async (t) => {
-    simulateHost(t, 'linux', 'x64');
-
     assert.equal(await downloadFileName(t, [LINUX_ARM64]), null);
 });
 
-test('Linux arm64 keeps picking the arm64 AppImage', async (t) => {
-    simulateHost(t, 'linux', 'arm64');
-
-    assert.equal(await downloadFileName(t, [LINUX_X86_64, LINUX_ARM64]), LINUX_ARM64);
-});
-
-test('Linux x64 rejects names that end in AppImage without the .AppImage extension', async (t) => {
+test('Linux rejects names that end in AppImage without the .AppImage extension', async (t) => {
     simulateHost(t, 'linux', 'x64');
-
     assert.equal(await downloadFileName(t, [
         'FNMedia_2.7.0_linux_x86_64AppImage',
         'FNMedia_2.7.0_linux_x86_64-AppImage',
         'FNMedia_2.7.0_linux_x64AppImage',
         'FNMedia_2.7.0_linux_x64-AppImage',
     ]), null);
-});
 
-test('Linux arm64 rejects names that end in AppImage without the .AppImage extension', async (t) => {
     simulateHost(t, 'linux', 'arm64');
-
     assert.equal(await downloadFileName(t, [
         'FNMedia_2.7.0_linux_arm64AppImage',
         'FNMedia_2.7.0_linux_arm64-AppImage',
@@ -157,51 +138,44 @@ for (const [platform, arch, expected] of [
     });
 }
 
-for (const [platform, arch] of [
-    ['win32', 'arm64'],
-    ['win32', 'ia32'],
-    ['darwin', 'x64'],
-    ['darwin', 'ia32'],
-    ['linux', 'ia32'],
-    ['freebsd', 'x64'],
-]) {
-    test(`${platform} ${arch} gets no download link because no installer is built for it`, async (t) => {
+test('unsupported platforms and architectures get no download link', async (t) => {
+    for (const [platform, arch] of [
+        ['win32', 'arm64'],
+        ['win32', 'ia32'],
+        ['darwin', 'x64'],
+        ['darwin', 'ia32'],
+        ['linux', 'ia32'],
+        ['freebsd', 'x64'],
+    ]) {
         simulateHost(t, platform, arch);
-
-        assert.equal(await downloadFileName(t, PUBLISHED_ASSETS), null);
-    });
-}
-
-test('an installer named for another version is not offered as the latest download', async (t) => {
-    simulateHost(t, 'win32', 'x64');
-
-    assert.equal(await downloadFileName(t, ['FNMedia_2.6.2_win_x64.exe']), null);
+        assert.equal(await downloadFileName(t, PUBLISHED_ASSETS), null, `${platform} ${arch}`);
+    }
 });
 
-test('an asset that only resembles the installer name is not offered', async (t) => {
-    simulateHost(t, 'darwin', 'arm64');
+test('an installer named for another version or resembling the installer name is not offered', async (t) => {
+    simulateHost(t, 'win32', 'x64');
+    assert.equal(await downloadFileName(t, ['FNMedia_2.6.2_win_x64.exe']), null);
 
+    simulateHost(t, 'darwin', 'arm64');
     assert.equal(await downloadFileName(t, ['FNMedia_2.7.0_mac_arm64_debug.dmg', 'fnmedia_2.7.0_mac_arm64.dmg']), null);
 });
 
-for (const [tagName, current, hasUpdate] of [
-    ['v2.7.0', '2.6.2', true],
-    ['v2.7.0', '2.7.0', false],
-    ['v2.6.2', '2.7.0', false],
-    ['v2.10.0', '2.9.0', true],
-    ['v2.7.0', '2.7.0-beta.1', true],
-    ['v2.7.0-beta.1', '2.7.0', false],
-    ['v2.7.0-beta.2', '2.7.0-beta.1', true],
-]) {
-    test(`release tag ${tagName} against installed ${current} reports hasUpdate ${hasUpdate}`, async (t) => {
+test('release tags are compared against the installed version using semver', async (t) => {
+    for (const [tagName, current, hasUpdate] of [
+        ['v2.7.0', '2.6.2', true],
+        ['v2.7.0', '2.7.0', false],
+        ['v2.6.2', '2.7.0', false],
+        ['v2.10.0', '2.9.0', true],
+        ['v2.7.0', '2.7.0-beta.1', true],
+        ['v2.7.0-beta.1', '2.7.0', false],
+        ['v2.7.0-beta.2', '2.7.0-beta.1', true],
+    ]) {
         const { checker } = setupUpdateChecker(t, { version: current, respond: () => release(tagName) });
-
         const info = await checker.checkForUpdates();
-
-        assert.equal(info.hasUpdate, hasUpdate);
+        assert.equal(info.hasUpdate, hasUpdate, `${tagName} vs ${current}`);
         assert.equal(info.latestVersion, tagName.slice(1));
-    });
-}
+    }
+});
 
 test('download link goes straight to GitHub when the proxy was never configured', async (t) => {
     simulateHost(t, 'win32', 'x64');

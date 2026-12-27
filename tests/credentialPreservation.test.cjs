@@ -20,35 +20,36 @@ const SETTERS = {
     trayNotificationShown: (config) => config.markTrayNotificationShown(),
 };
 
-for (const [name, write] of Object.entries(SETTERS)) {
-    test(`${name} keeps undecryptable ciphertext so it decrypts once the key recovers`, async (t) => {
-        const { loadStores, undecryptable } = setupConfig(t);
-        const config = loadStores();
-        await seedLoggedInConfig(config);
+test('non-credential setters keep undecryptable ciphertext so it decrypts once the key recovers', async (t) => {
+    const { loadStores, undecryptable } = setupConfig(t);
+    const config = loadStores();
+    await seedLoggedInConfig(config);
 
-        SAVED_CREDENTIALS.forEach((value) => undecryptable.add(value));
-        assert.equal((await config.readCurrentLogin()).token, '');
+    SAVED_CREDENTIALS.forEach((value) => undecryptable.add(value));
+    assert.equal((await config.readCurrentLogin()).token, '');
+    for (const write of Object.values(SETTERS)) {
         write(config);
+    }
 
+    undecryptable.clear();
+    await assertCredentialsRestored(config);
+});
+
+test('writing another field keeps each undecryptable credential and the readable credentials intact', async (t) => {
+    const { loadStores, undecryptable } = setupConfig(t);
+    const config = loadStores();
+    await seedLoggedInConfig(config);
+
+    for (const [index, failing] of SAVED_CREDENTIALS.entries()) {
         undecryptable.clear();
-        await assertCredentialsRestored(config);
-    });
-}
-
-for (const failing of SAVED_CREDENTIALS) {
-    test(`writing another field keeps ${failing} and the readable credentials intact`, async (t) => {
-        const { loadStores, undecryptable } = setupConfig(t);
-        const config = loadStores();
-        await seedLoggedInConfig(config);
-
         undecryptable.add(failing);
-        config.setMpvVolume(10);
+        config.setMpvVolume(10 + index);
 
         undecryptable.clear();
         await assertCredentialsRestored(config);
-        assert.equal(config.mpvVolume(), 10);
-    });
-}
+        assert.equal(config.mpvVolume(), 10 + index);
+    }
+});
 
 test('adding another history entry keeps the undecryptable entries', async (t) => {
     const { loadStores, undecryptable } = setupConfig(t);

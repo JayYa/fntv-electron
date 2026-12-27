@@ -6,25 +6,27 @@ const WARN_TOKENS = MAX_TOKENS * 0.8;
 const BYTES_PER_TOKEN = 4;
 const BINARY_SNIFF_BYTES = 8000;
 
-function git(args) {
-    return execFileSync('git', args, { maxBuffer: 1024 * 1024 * 1024 });
+function git(args, cwd) {
+    return execFileSync('git', args, { cwd, maxBuffer: 1024 * 1024 * 1024 });
 }
 
 function splitZ(buffer) {
     return buffer.toString('utf8').split('\0').filter(Boolean);
 }
 
-const stagedSource = {
-    files: () => splitZ(git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'])),
-    object: file => `:${file}`,
-    attrArgs: ['--cached'],
-    verdict: '提交被拒绝',
-    annotate: false,
-};
-
-function pullRequestSource(base) {
+function stagedSource(cwd) {
     return {
-        files: () => splitZ(git(['diff', '--name-only', '--diff-filter=ACMR', '-z', `${base}...HEAD`])),
+        files: () => splitZ(git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'], cwd)),
+        object: file => `:${file}`,
+        attrArgs: ['--cached'],
+        verdict: '提交被拒绝',
+        annotate: false,
+    };
+}
+
+function pullRequestSource(base, cwd) {
+    return {
+        files: () => splitZ(git(['diff', '--name-only', '--diff-filter=ACMR', '-z', `${base}...HEAD`], cwd)),
         object: file => `HEAD:${file}`,
         attrArgs: ['--source', 'HEAD'],
         verdict: '检查未通过',
@@ -32,20 +34,19 @@ function pullRequestSource(base) {
     };
 }
 
-function sourceFromArgs(args) {
-    if (args.length === 0) return stagedSource;
-    if (args.length === 2 && args[0] === '--base' && args[1]) return pullRequestSource(args[1]);
-    process.stderr.write('用法：check-file-size.cjs [--base <ref>]\n');
-    process.exit(2);
+function sourceFromArgs(args, cwd) {
+    if (args.length === 0) return stagedSource(cwd);
+    if (args.length === 2 && args[0] === '--base' && args[1]) return pullRequestSource(args[1], cwd);
+    return null;
 }
 
-function classify(source) {
+function classify(source, cwd) {
     const isAgentAuthored = file =>
-        splitZ(git(['check-attr', ...source.attrArgs, '-z', 'agent-authored', '--', file]))[2] !== 'unset';
+        splitZ(git(['check-attr', ...source.attrArgs, '-z', 'agent-authored', '--', file], cwd))[2] !== 'unset';
     const isBinary = file =>
-        git(['cat-file', 'blob', source.object(file)]).subarray(0, BINARY_SNIFF_BYTES).includes(0);
+        git(['cat-file', 'blob', source.object(file)], cwd).subarray(0, BINARY_SNIFF_BYTES).includes(0);
     const tokensOf = file =>
-        Math.ceil(Number(git(['cat-file', '-s', source.object(file)]).toString('utf8').trim()) / BYTES_PER_TOKEN);
+        Math.ceil(Number(git(['cat-file', '-s', source.object(file)], cwd).toString('utf8').trim()) / BYTES_PER_TOKEN);
 
     const flagged = source.files()
         .map(file => ({ file, tokens: tokensOf(file) }))
@@ -110,12 +111,25 @@ function annotations(oversized, warned) {
     ].join('');
 }
 
-const source = sourceFromArgs(process.argv.slice(2));
-const { oversized, warned } = classify(source);
-
-if (source.annotate) process.stdout.write(annotations(oversized, warned));
-if (warned.length > 0) process.stderr.write(warningReport(warned));
-if (oversized.length > 0) {
-    process.stderr.write(oversizeReport(oversized, source.verdict));
-    process.exit(1);
+function runCheck(args, { cwd = process.cwd() } = {}) {
+    const source = sourceFromArgs(args, cwd);
+    if (!source) return { status: 2, stdout: '', stderr: '用法：check-file-size.cjs [--base <ref>]\n' };
+    const { oversized, warned } = classify(source, cwd);
+    const stdout = source.annotate ? annotations(oversized, warned) : '';
+    let stderr = '';
+    if (warned.length > 0) stderr += warningReport(warned);
+    if (oversized.length > 0) {
+        stderr += oversizeReport(oversized, source.verdict);
+        return { status: 1, stdout, stderr };
+    }
+    return { status: 0, stdout, stderr };
 }
+
+if (require.main === module) {
+    const { status, stdout, stderr } = runCheck(process.argv.slice(2));
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    process.exitCode = status;
+}
+
+module.exports = { runCheck };

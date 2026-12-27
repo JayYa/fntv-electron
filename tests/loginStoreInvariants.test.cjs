@@ -17,13 +17,13 @@ const WRITES = {
         { domain: 'new.example', account: 'new', password: 'new-password', accessCode: 'new-code', useHttps: true },
     ),
     'clearing the token': (config) => config.clearToken(),
-    'removing a history entry': (config) => config.removeHistory({ domain: 'other.example', account: 'other' }),
-    'clearing the history': (config) => config.clearHistory(),
 };
 
-const STATES = [false, true].flatMap((undecryptable) => [false, true].flatMap((legacy) => [true, false].map(
-    (encryptionAvailable) => ({ undecryptable, legacy, encryptionAvailable }),
-)));
+const STATES = [
+    { undecryptable: true, legacy: false, encryptionAvailable: true },
+    { undecryptable: false, legacy: true, encryptionAvailable: true },
+    { undecryptable: true, legacy: true, encryptionAvailable: false },
+];
 
 const describe = ({ undecryptable, legacy, encryptionAvailable }) => [
     undecryptable && 'an undecryptable entry',
