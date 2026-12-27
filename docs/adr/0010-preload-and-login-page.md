@@ -55,8 +55,8 @@ status: accepted
 
 ## IPC 频道表（`src/public/ipcChannels.ts`、`src/main/ipc/`）
 
-- 所有频道只登记在 `src/public/ipcChannels.ts` 一处：频道名、谁可以调用（只有登录页、只有网页端或两者），以及参数和结果的类型。它不依赖 electron，主进程和 preload 都导入它；登录页桥的放行列表就是表里对登录页开放的频道，接收方向只放行表里对登录页开放的推送频道（推送频道也登记接收方：`preferences-snapshot` 给登录页，`web-ui-refresh` 和 `navigation-state` 只给网页端）。
-- 页面发给主进程的一律是 invoke，有结果或错误；主进程主动推送的只有 `preferences-snapshot`、`web-ui-refresh` 和 `navigation-state`。没有 send 加 reply 的配对，也没有 `ipcMain.on`：`on` 的处理器抛错会变成主进程未捕获异常，invoke 的错误由 Electron 转给调用方。
+- 所有频道只登记在 `src/public/ipcChannels.ts` 一处：频道名、谁可以调用（只有登录页、只有网页端或两者），以及参数和结果的类型。它不依赖 electron，主进程和 preload 都导入它；登录页桥的放行列表就是表里对登录页开放的频道，接收方向只放行表里对登录页开放的推送频道（推送频道也登记接收方：`preferences-snapshot` 给登录页，`web-ui-refresh`、`navigation-state` 和 `swipe-gesture-end` 只给网页端）。
+- 页面发给主进程的一律是 invoke，有结果或错误；主进程主动推送的只有 `preferences-snapshot`、`web-ui-refresh`、`navigation-state` 和 `swipe-gesture-end`。没有 send 加 reply 的配对，也没有 `ipcMain.on`：`on` 的处理器抛错会变成主进程未捕获异常，invoke 的错误由 Electron 转给调用方。
 - 主进程的处理函数按领域放在 `src/main/ipc/` 下，`index.ts` 的 `startIpc` 把它们交给 adapter（`adapter.ts`）注册，类型要求表里每个频道都有处理函数。adapter 对每个请求依次做三件事：发送方不是主窗口，或调用来源不在表里允许的范围内，拒绝；处理函数的 `parse` 不接受参数（`InvalidPayload`），拒绝；处理函数出错时记日志后照常抛出。拒绝时记一条 warn，只写原因，不写参数（参数由页面传入，可能含凭据）。网页端指主窗口里登录页以外的页面；FN Connect 窗口不加载 preload，发不了 IPC。
 - 频道表的约束由 `tests/ipcChannels.test.cjs` 经 adapter 的 interface 检查：每个频道都注册了、调用来源不对时拒绝、参数形状不对时拒绝。登录页测试的假桥（`tests/helpers/loginPage.cjs`）遇到不对登录页开放的频道直接失败。
 - `play-movie` 不等一次播放结束才返回：处理函数开始一次播放就返回，播放中的重复请求只记日志。

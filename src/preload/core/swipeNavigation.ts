@@ -3,13 +3,15 @@ import { onPush, request } from './ipc';
 import logger from './logger';
 import { createSwipeIndicator } from './swipeIndicator';
 
-const TRIGGER_THRESHOLD_PX = 160;
+const TRIGGER_THRESHOLD_PX = 120;
 const AXIS_DECISION_PX = 8;
 const VERTICAL_ABORT_MIN_PX = 24;
 const SETTLE_TIMEOUT_MS = 140;
 const HIDE_AFTER_TRIGGER_MS = 120;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
+const MOMENTUM_DECAY_FRAMES = 5;
+const MOMENTUM_DECAY_RATIO = 0.6;
 
 const HORIZONTAL_SCROLL_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
@@ -47,6 +49,9 @@ export function installSwipeNavigation(): void {
     let verticalDistance = 0;
     let pendingX = 0;
     let pendingY = 0;
+    let peakDelta = 0;
+    let prevSignedDelta = 0;
+    let decayStreak = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
@@ -61,6 +66,16 @@ export function installSwipeNavigation(): void {
         }
     };
 
+    const clearTrackingCounters = (): void => {
+        distance = 0;
+        verticalDistance = 0;
+        pendingX = 0;
+        pendingY = 0;
+        peakDelta = 0;
+        prevSignedDelta = 0;
+        decayStreak = 0;
+    };
+
     const resetGesture = (): void => {
         if (settleTimer !== undefined) {
             clearTimeout(settleTimer);
@@ -71,10 +86,7 @@ export function installSwipeNavigation(): void {
             indicator.hide();
         }
         phase = 'idle';
-        distance = 0;
-        verticalDistance = 0;
-        pendingX = 0;
-        pendingY = 0;
+        clearTrackingCounters();
     };
 
     const lockOutGesture = (hideIndicator = true): void => {
@@ -83,15 +95,12 @@ export function installSwipeNavigation(): void {
             indicator.hide();
         }
         phase = 'locked-out';
-        distance = 0;
-        verticalDistance = 0;
-        pendingX = 0;
-        pendingY = 0;
+        clearTrackingCounters();
     };
 
     const scheduleSettle = (): void => {
         if (settleTimer !== undefined) clearTimeout(settleTimer);
-        settleTimer = setTimeout(resetGesture, SETTLE_TIMEOUT_MS);
+        settleTimer = setTimeout(() => settleGesture(false), SETTLE_TIMEOUT_MS);
     };
 
     const triggerNavigation = (targetDirection: NavigationDirection): void => {
@@ -99,6 +108,7 @@ export function installSwipeNavigation(): void {
         indicator.update(targetDirection, 1);
         lockOutGesture(false);
         cooldownUntil = Date.now() + COOLDOWN_MS;
+        scheduleSettle();
         hideTimer = setTimeout(() => {
             hideTimer = undefined;
             indicator.hide();
@@ -108,11 +118,20 @@ export function installSwipeNavigation(): void {
         });
     };
 
-    const advanceTracking = (): void => {
-        if (distance >= TRIGGER_THRESHOLD_PX) {
+    const settleGesture = (lockTrailing: boolean): void => {
+        if (phase === 'tracking' && distance >= TRIGGER_THRESHOLD_PX && canNavigate(direction)) {
             triggerNavigation(direction);
             return;
         }
+        if (lockTrailing) {
+            lockOutGesture(true);
+            scheduleSettle();
+            return;
+        }
+        resetGesture();
+    };
+
+    const renderIndicator = (): void => {
         if (distance <= 0) {
             clearHideTimer();
             indicator.hide();
@@ -120,6 +139,24 @@ export function installSwipeNavigation(): void {
         }
         clearHideTimer();
         indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
+    };
+
+    const updateMomentumDecay = (signedDelta: number, deltaY: number): boolean => {
+        if (signedDelta > peakDelta) {
+            peakDelta = signedDelta;
+            decayStreak = 0;
+        } else if (
+            signedDelta > 0
+            && deltaY === 0
+            && signedDelta <= prevSignedDelta
+            && signedDelta <= peakDelta * MOMENTUM_DECAY_RATIO
+        ) {
+            decayStreak += 1;
+        } else {
+            decayStreak = 0;
+        }
+        prevSignedDelta = signedDelta;
+        return distance >= TRIGGER_THRESHOLD_PX && decayStreak >= MOMENTUM_DECAY_FRAMES;
     };
 
     const onWheel = (event: WheelEvent): void => {
@@ -161,7 +198,10 @@ export function installSwipeNavigation(): void {
             direction = nextDirection;
             distance = absX;
             verticalDistance = absY;
-            advanceTracking();
+            peakDelta = absX;
+            prevSignedDelta = absX;
+            decayStreak = 0;
+            renderIndicator();
             return;
         }
 
@@ -177,7 +217,10 @@ export function installSwipeNavigation(): void {
             lockOutGesture();
             return;
         }
-        advanceTracking();
+        renderIndicator();
+        if (updateMomentumDecay(signedDelta, event.deltaY)) {
+            settleGesture(true);
+        }
     };
 
     onPush('navigation-state', (state) => {
@@ -185,6 +228,12 @@ export function installSwipeNavigation(): void {
         navState = state;
         if (phase === 'tracking' && !canNavigate(direction)) {
             lockOutGesture();
+        }
+    });
+
+    onPush('swipe-gesture-end', () => {
+        if (phase === 'tracking') {
+            settleGesture(true);
         }
     });
 

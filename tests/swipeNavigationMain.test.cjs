@@ -30,6 +30,7 @@ function createFakeWebContents(initialUrl = '') {
     const webContents = Object.assign(emitter, {
         navigationHistory,
         isDestroyed: () => false,
+        getURL: () => (index >= 0 ? entries[index] : ''),
     });
 
     function navigate(url, { inPage = false, isMainFrame = true } = {}) {
@@ -63,6 +64,7 @@ test('clears navigation history when switching between login page and web UI', (
     attachSwipeNavigation(fake.webContents, {
         isLoginPageUrl,
         pushState: (state) => pushed.push(state),
+        pushGestureEnd() {},
     });
 
     fake.navigate(LOGIN_URL);
@@ -83,6 +85,31 @@ test('clears navigation history when switching between login page and web UI', (
     fake.navigate(LOGIN_URL);
     assert.equal(fake.clearedCount(), 2);
     assert.equal(pushed.length, 2);
+});
+
+test('forwards gestureFlingStart and gestureScrollEnd input events only on web UI', () => {
+    const { attachSwipeNavigation } = require('../dest/main/common/swipeNavigation.js');
+    const fake = createFakeWebContents();
+    let gestureEnds = 0;
+    attachSwipeNavigation(fake.webContents, {
+        isLoginPageUrl,
+        pushState() {},
+        pushGestureEnd: () => { gestureEnds += 1; },
+    });
+
+    fake.navigate(LOGIN_URL);
+    fake.webContents.emit('input-event', {}, { type: 'gestureFlingStart' });
+    fake.webContents.emit('input-event', {}, { type: 'gestureScrollEnd' });
+    assert.equal(gestureEnds, 0);
+
+    fake.navigate('https://nas.example/v');
+    fake.webContents.emit('input-event', {}, { type: 'mouseMove' });
+    fake.webContents.emit('input-event', {}, { type: 'gestureScrollUpdate' });
+    assert.equal(gestureEnds, 0);
+
+    fake.webContents.emit('input-event', {}, { type: 'gestureFlingStart' });
+    fake.webContents.emit('input-event', {}, { type: 'gestureScrollEnd' });
+    assert.equal(gestureEnds, 2);
 });
 
 test('navigateHistory only invokes goBack or goForward when the direction is available', () => {

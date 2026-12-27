@@ -169,6 +169,9 @@ export const mainWindow = {
             pushState(state: NavigationState): void {
                 if (!window.isDestroyed()) push(window.webContents, 'navigation-state', state);
             },
+            pushGestureEnd(): void {
+                if (!window.isDestroyed()) push(window.webContents, 'swipe-gesture-end');
+            },
         });
     },
 

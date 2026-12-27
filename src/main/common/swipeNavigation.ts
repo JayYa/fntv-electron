@@ -3,11 +3,12 @@ import type { NavigationDirection, NavigationState } from '../../public/ipcChann
 
 type PageKind = 'loginPage' | 'webUi';
 
-export type SwipeNavigationWebContents = Pick<WebContents, 'navigationHistory' | 'isDestroyed' | 'on'>;
+export type SwipeNavigationWebContents = Pick<WebContents, 'navigationHistory' | 'isDestroyed' | 'getURL' | 'on'>;
 
 export interface AttachSwipeNavigationDeps {
     isLoginPageUrl(url: string): boolean;
     pushState(state: NavigationState): void;
+    pushGestureEnd(): void;
 }
 
 export function readNavigationState(webContents: Pick<WebContents, 'navigationHistory'>): NavigationState {
@@ -53,5 +54,13 @@ export function attachSwipeNavigation(
     webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
         if (!isMainFrame) return;
         pushStateIfWebUi(url);
+    });
+
+    webContents.on('input-event', (_event, inputEvent) => {
+        if (inputEvent.type !== 'gestureFlingStart' && inputEvent.type !== 'gestureScrollEnd') return;
+        if (webContents.isDestroyed()) return;
+        const url = webContents.getURL();
+        if (!url || deps.isLoginPageUrl(url)) return;
+        deps.pushGestureEnd();
     });
 }

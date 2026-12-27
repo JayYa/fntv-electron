@@ -37,6 +37,7 @@ export const PUSH_RECEIVERS = {
     'preferences-snapshot': 'loginPage',
     'web-ui-refresh': 'webUi',
     'navigation-state': 'webUi',
+    'swipe-gesture-end': 'webUi',
 } as const satisfies Record<string, Endpoint>;
 
 export type PushChannel = keyof typeof PUSH_RECEIVERS;
@@ -94,6 +95,7 @@ export interface Pushes {
     'preferences-snapshot': PreferencesSnapshot;
     'web-ui-refresh': undefined;
     'navigation-state': NavigationState;
+    'swipe-gesture-end': undefined;
 }
 
 export type Payload<C extends RequestChannel> = Requests[C]['payload'];
