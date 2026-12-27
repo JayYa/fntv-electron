@@ -6,7 +6,7 @@ name: Update MPV archive
 #
 # PR 用 GITHUB_TOKEN 开，和 release-please 的 Release PR 一样：PR 上的 CI、Smoke Test、PR Title 先是
 # action_required，维护者在 PR 上点 “Approve workflows to run” 后才跑。不用 PAT 或 GitHub App，
-# 仓库不需要新增密钥。PR 改了 mpv-archive.json，Smoke Test 会用新归档构建并跑 5 个目标。
+# 仓库不需要新增密钥。PR 改了 mpv-archive.json，Smoke Test 会用新归档构建并跑 4 个目标。
 # 每次推送都要重新批准，所以已开的 PR 固定的就是这个归档时不再推送。
 on:
   schedule:
@@ -89,7 +89,7 @@ jobs:
             echo
             echo "合并前："
             echo
-            echo "1. 这个 PR 由 GITHUB_TOKEN 开，检查显示 action_required。在 PR 上点 “Approve workflows to run”，CI 和 Smoke Test（用新归档构建 5 个目标）才会运行。"
+            echo "1. 这个 PR 由 GITHUB_TOKEN 开，检查显示 action_required。在 PR 上点 “Approve workflows to run”，CI 和 Smoke Test（用新归档构建 4 个目标）才会运行。"
             echo "2. 对照 Release 正文看组件版本变化。"
           } > "$body"
 

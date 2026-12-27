@@ -21,7 +21,7 @@ Gather evidence before changing anything:
 - `gh pr checks <pr>` or `gh run list --branch <branch> --limit 5`: find the failing run.
 - `gh run view <run-id> --log-failed`: logs of the failed steps only. File size violations also show as annotations in `gh run view <run-id>`.
 - `gh run view <run-id> --job <job-id> --log`: the full log of one job, e.g. to see `@electron/get` cache hits or a 504 in `Build application`.
-- `gh run download <run-id> -n smoke-<target>`: screenshot and logs of a smoke test (`smoke-test.yml`). Targets come from `tests/smoke/targets.cjs`: `win32-x64`, `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`. Download into a new empty directory outside the repo.
+- `gh run download <run-id> -n smoke-<target>`: screenshot and logs of a smoke test (`smoke-test.yml`). Targets come from `tests/smoke/targets.cjs`: `win32-x64`, `darwin-arm64`, `linux-x64`, `linux-arm64`. Download into a new empty directory outside the repo.
 - `gh run download <run-id> -n unpackaged-<os>`: screenshot, `main-process.log`, `logs/app.log` and `proxy.log` of a failed `Launch unpackaged app` in `ci.yml`, uploaded only on failure: `unpackaged-Linux`, `unpackaged-Windows`, `unpackaged-macOS`.
 - Installers are uploaded as `windows-build`, `macos-build` and `linux-build` by `smoke-test.yml` and `release.yml`; `ci.yml` uploads no installers.
 

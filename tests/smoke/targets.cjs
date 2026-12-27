@@ -38,25 +38,6 @@ function detachDmg(mountPoint) {
     fs.rmSync(mountPoint, { recursive: true, force: true });
 }
 
-function macDmgTarget(builderArch) {
-    return {
-        platform: 'macos',
-        installerPattern: new RegExp(`^FNMedia_.+_mac_${builderArch}\\.dmg$`),
-        install(installerPath) {
-            const mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-smoke-dmg-'));
-            execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountPoint, installerPath], { stdio: 'inherit' });
-            try {
-                return { executablePath: findAppExecutable(mountPoint), uninstall: () => detachDmg(mountPoint) };
-            } catch (error) {
-                detachDmg(mountPoint);
-                throw error;
-            }
-        },
-        environment: home => ({ ...posixHomeEnvironment(home), CFFIXED_USER_HOME: home }),
-        isolation: home => posixIsolation(home, path.join(home, 'Library', 'Application Support', 'fntv')),
-    };
-}
-
 const NSIS_GUID_NAMESPACE = '50e065bc-3134-11e6-9bab-38c9862bdaf3';
 const UNINSTALL_KEYS = [
     'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
@@ -102,8 +83,22 @@ function runUninstaller(installDir, uninstaller) {
 }
 
 const TARGETS = {
-    'darwin-arm64': macDmgTarget('arm64'),
-    'darwin-x64': macDmgTarget('x64'),
+    'darwin-arm64': {
+        platform: 'macos',
+        installerPattern: /^FNMedia_.+_mac_arm64\.dmg$/,
+        install(installerPath) {
+            const mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), 'fntv-smoke-dmg-'));
+            execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountPoint, installerPath], { stdio: 'inherit' });
+            try {
+                return { executablePath: findAppExecutable(mountPoint), uninstall: () => detachDmg(mountPoint) };
+            } catch (error) {
+                detachDmg(mountPoint);
+                throw error;
+            }
+        },
+        environment: home => ({ ...posixHomeEnvironment(home), CFFIXED_USER_HOME: home }),
+        isolation: home => posixIsolation(home, path.join(home, 'Library', 'Application Support', 'fntv')),
+    },
     'linux-x64': {
         platform: 'linux',
         installerPattern: /^FNMedia_.+_linux_x86_64\.AppImage$/,

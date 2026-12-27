@@ -17,18 +17,15 @@ function touch(file) {
     fs.writeFileSync(file, '');
 }
 
-test('each macOS smoke target picks the dmg of its own architecture from the macOS build', t => {
+test('the macOS smoke target picks the arm64 dmg from the macOS build', t => {
     const release = tempDir(t);
     for (const name of [
-        'FNMedia_2.7.1_mac_x64.dmg',
-        'FNMedia_2.7.1_mac_x64.dmg.blockmap',
         'FNMedia_2.7.1_mac_arm64.dmg',
         'FNMedia_2.7.1_mac_arm64.dmg.blockmap',
     ]) {
         touch(path.join(release, name));
     }
 
-    assert.equal(findInstaller(resolveTarget('darwin-x64'), release), path.join(release, 'FNMedia_2.7.1_mac_x64.dmg'));
     assert.equal(findInstaller(resolveTarget('darwin-arm64'), release), path.join(release, 'FNMedia_2.7.1_mac_arm64.dmg'));
 });
 
@@ -87,7 +84,6 @@ test('every smoke target names the workflow platform it is built on', () => {
     const platformOf = Object.fromEntries(Object.entries(TARGETS).map(([id, target]) => [id, target.platform]));
     assert.deepEqual(platformOf, {
         'darwin-arm64': 'macos',
-        'darwin-x64': 'macos',
         'linux-x64': 'linux',
         'linux-arm64': 'linux',
         'win32-x64': 'windows',
@@ -100,7 +96,6 @@ test('every POSIX smoke target keeps logs in ~/.fntv/logs, apart from the Electr
         'linux-x64': path.join(home, '.config', 'fntv'),
         'linux-arm64': path.join(home, '.config', 'fntv'),
         'darwin-arm64': path.join(home, 'Library', 'Application Support', 'fntv'),
-        'darwin-x64': path.join(home, 'Library', 'Application Support', 'fntv'),
     };
     for (const [id, electronUserDataDir] of Object.entries(defaults)) {
         const isolation = resolveTarget(id, {}).isolation(home);

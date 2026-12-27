@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       target:
-        description: Single target to build (win32-x64, darwin-arm64, darwin-x64, linux-x64, linux-arm64); empty builds all archs of platform
+        description: Single target to build (win32-x64, darwin-arm64, linux-x64, linux-arm64); empty builds all archs of platform
         required: false
         default: ''
         type: string
@@ -150,7 +150,7 @@ jobs:
           path: ${{ runner.temp }}/mpv-archive
           key: ${{ steps.mpv-archive-cache.outputs.cache-primary-key }}
 
-      # electron-builder 打包时下载另一个架构的 Electron zip（Linux arm64、macOS x64）和打包工具（AppImage、NSIS 等），
+      # electron-builder 打包时下载另一个架构的 Electron zip（Linux arm64）和打包工具（AppImage、NSIS 等），
       # 不缓存，失败靠 Build application 的重试。宿主架构的 zip 已由 install-dependencies 的 electron-<os>-<arch> 缓存恢复。
       # 打包下载缓存（packaging-*）和预热它的 cache-warm.yml 在 2026-11-14 删掉：不命中时整个 build job 只多 10 到 14 秒
       #（run 43585290276 对比 43560322186），和运行间波动同量级。
@@ -180,7 +180,6 @@ jobs:
           case "${TARGET:-$PLATFORM}" in
             win32-x64|windows) script=build:win ;;
             darwin-arm64) script=build:mac:arm64 ;;
-            darwin-x64) script=build:mac:x64 ;;
             macos) script=build:mac ;;
             linux-x64) script=build:linux:x64 ;;
             linux-arm64) script=build:linux:arm64 ;;
