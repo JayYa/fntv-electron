@@ -3,10 +3,11 @@ import { onPush, request } from './ipc';
 import logger from './logger';
 import { createSwipeIndicator } from './swipeIndicator';
 
-const TRIGGER_THRESHOLD_PX = 120;
+const TRIGGER_THRESHOLD_PX = 160;
 const AXIS_DECISION_PX = 8;
 const VERTICAL_ABORT_MIN_PX = 24;
 const SETTLE_TIMEOUT_MS = 140;
+const HIDE_AFTER_TRIGGER_MS = 120;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
 
@@ -47,17 +48,17 @@ export function installSwipeNavigation(): void {
     let pendingX = 0;
     let pendingY = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
 
     const canNavigate = (dir: NavigationDirection): boolean =>
         dir === 'back' ? navState.canGoBack : navState.canGoForward;
 
-    const renderIndicator = (): void => {
-        if (distance <= 0) {
-            indicator.hide();
-            return;
+    const clearHideTimer = (): void => {
+        if (hideTimer !== undefined) {
+            clearTimeout(hideTimer);
+            hideTimer = undefined;
         }
-        indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
     };
 
     const resetGesture = (): void => {
@@ -66,6 +67,7 @@ export function installSwipeNavigation(): void {
             settleTimer = undefined;
         }
         if (phase === 'tracking') {
+            clearHideTimer();
             indicator.hide();
         }
         phase = 'idle';
@@ -75,8 +77,9 @@ export function installSwipeNavigation(): void {
         pendingY = 0;
     };
 
-    const lockOutGesture = (): void => {
-        if (phase === 'tracking') {
+    const lockOutGesture = (hideIndicator = true): void => {
+        if (hideIndicator && phase === 'tracking') {
+            clearHideTimer();
             indicator.hide();
         }
         phase = 'locked-out';
@@ -86,20 +89,37 @@ export function installSwipeNavigation(): void {
         pendingY = 0;
     };
 
-    const settleGesture = (): void => {
-        const shouldNavigate = phase === 'tracking' && distance >= TRIGGER_THRESHOLD_PX && canNavigate(direction);
-        const targetDirection = direction;
-        resetGesture();
-        if (!shouldNavigate) return;
+    const scheduleSettle = (): void => {
+        if (settleTimer !== undefined) clearTimeout(settleTimer);
+        settleTimer = setTimeout(resetGesture, SETTLE_TIMEOUT_MS);
+    };
+
+    const triggerNavigation = (targetDirection: NavigationDirection): void => {
+        clearHideTimer();
+        indicator.update(targetDirection, 1);
+        lockOutGesture(false);
         cooldownUntil = Date.now() + COOLDOWN_MS;
+        hideTimer = setTimeout(() => {
+            hideTimer = undefined;
+            indicator.hide();
+        }, HIDE_AFTER_TRIGGER_MS);
         request('navigate-history', targetDirection).catch((error: unknown) => {
             logger.warn('滑动导航失败:', error);
         });
     };
 
-    const scheduleSettle = (): void => {
-        if (settleTimer !== undefined) clearTimeout(settleTimer);
-        settleTimer = setTimeout(settleGesture, SETTLE_TIMEOUT_MS);
+    const advanceTracking = (): void => {
+        if (distance >= TRIGGER_THRESHOLD_PX) {
+            triggerNavigation(direction);
+            return;
+        }
+        if (distance <= 0) {
+            clearHideTimer();
+            indicator.hide();
+            return;
+        }
+        clearHideTimer();
+        indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
     };
 
     const onWheel = (event: WheelEvent): void => {
@@ -141,7 +161,7 @@ export function installSwipeNavigation(): void {
             direction = nextDirection;
             distance = absX;
             verticalDistance = absY;
-            renderIndicator();
+            advanceTracking();
             return;
         }
 
@@ -157,7 +177,7 @@ export function installSwipeNavigation(): void {
             lockOutGesture();
             return;
         }
-        renderIndicator();
+        advanceTracking();
     };
 
     onPush('navigation-state', (state) => {
