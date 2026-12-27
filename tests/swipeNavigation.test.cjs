@@ -14,7 +14,7 @@ function setHorizontalOverflow(element, { scrollWidth, clientWidth }) {
     Object.defineProperty(element, 'clientWidth', { configurable: true, value: clientWidth });
 }
 
-test('two-finger swipe right waits for finger lift before triggering back navigation and absorbs trailing momentum', async (t) => {
+test('two-finger swipe right never triggers while fingers remain on trackpad and navigates on finger lift', async (t) => {
     const page = await openWebUiPage(t, {
         url: WEB_UI_URL,
         html: '<main id="content">Movie</main>',
@@ -29,8 +29,13 @@ test('two-finger swipe right waits for finger lift before triggering back naviga
     assert.equal(indicator.dataset.ready, 'false');
 
     page.wheel('#content', { deltaX: -80, deltaY: 0 });
+    for (const deltaX of [-40, -30, -20, -12, -8]) {
+        page.wheel('#content', { deltaX, deltaY: 0 });
+    }
     assert.equal(indicator.dataset.ready, 'true');
+    await delay(250);
     assert.deepEqual(page.navigations(), []);
+    assert.equal(indicator.dataset.visible, 'true');
 
     page.push('swipe-gesture-end');
     assert.deepEqual(page.navigations(), ['back']);
@@ -85,31 +90,8 @@ test('pulling back below threshold before finger lift cancels navigation and loc
     assert.equal(indicator.dataset.visible, 'false');
 
     page.wheel('#content', { deltaX: -150, deltaY: 0 });
-    await delay(180);
+    page.push('swipe-gesture-end');
     assert.deepEqual(page.navigations(), []);
-});
-
-test('triggers navigation on monotonic momentum decay when gesture-end push is absent', async (t) => {
-    const page = await openWebUiPage(t, {
-        url: WEB_UI_URL,
-        html: '<main id="content">Movie</main>',
-        navigationState: { canGoBack: true, canGoForward: true },
-    });
-
-    page.wheel('#content', { deltaX: -50, deltaY: 0 });
-    page.wheel('#content', { deltaX: -80, deltaY: 0 });
-    assert.deepEqual(page.navigations(), []);
-
-    for (const deltaX of [-40, -30, -20, -12, -8]) {
-        page.wheel('#content', { deltaX, deltaY: 0 });
-    }
-    assert.deepEqual(page.navigations(), ['back']);
-
-    for (let i = 0; i < 6; i += 1) {
-        await delay(90);
-        page.wheel('#content', { deltaX: -5, deltaY: 0 });
-    }
-    assert.deepEqual(page.navigations(), ['back']);
 });
 
 test('blocks swipe navigation inside horizontally overflowing containers but allows non-overflowing auto containers', async (t) => {
@@ -126,11 +108,12 @@ test('blocks swipe navigation inside horizontally overflowing containers but all
     setHorizontalOverflow(page.document.getElementById('short-rail'), { scrollWidth: 400, clientWidth: 400 });
 
     page.wheel('#poster', { deltaX: -160, deltaY: 0 });
-    await delay(180);
+    page.push('swipe-gesture-end');
     assert.deepEqual(page.navigations(), []);
 
-    page.wheel('#short-poster', { deltaX: -160, deltaY: 0 });
     await delay(180);
+    page.wheel('#short-poster', { deltaX: -160, deltaY: 0 });
+    page.push('swipe-gesture-end');
     assert.deepEqual(page.navigations(), ['back']);
 });
 
@@ -164,15 +147,23 @@ test('ignores swipes during fullscreen, with modifier keys, or when vertical scr
     assert.deepEqual(page.navigations(), []);
 });
 
-test('hides indicator immediately if navigation state disables the active direction mid-swipe', async (t) => {
+test('hides indicator immediately if navigation state disables the active direction or window blurs mid-swipe', async (t) => {
     const page = await openWebUiPage(t, {
         url: WEB_UI_URL,
         html: '<main id="content">Movie</main>',
         navigationState: { canGoBack: true, canGoForward: false },
     });
 
-    page.wheel('#content', { deltaX: -80, deltaY: 0 });
+    page.wheel('#content', { deltaX: -150, deltaY: 0 });
     const indicator = page.document.getElementById('fntv-swipe-indicator');
+    assert.equal(indicator.dataset.visible, 'true');
+
+    page.window.dispatchEvent(new page.window.Event('blur'));
+    assert.equal(indicator.dataset.visible, 'false');
+    page.push('swipe-gesture-end');
+    assert.deepEqual(page.navigations(), []);
+
+    page.wheel('#content', { deltaX: -80, deltaY: 0 });
     assert.equal(indicator.dataset.visible, 'true');
 
     page.push('navigation-state', { canGoBack: false, canGoForward: false });

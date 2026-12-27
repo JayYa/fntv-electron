@@ -10,8 +10,6 @@ const SETTLE_TIMEOUT_MS = 140;
 const HIDE_AFTER_TRIGGER_MS = 120;
 const COOLDOWN_MS = 450;
 const OVERFLOW_TOLERANCE_PX = 1;
-const MOMENTUM_DECAY_FRAMES = 5;
-const MOMENTUM_DECAY_RATIO = 0.6;
 
 const HORIZONTAL_SCROLL_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
@@ -49,15 +47,19 @@ export function installSwipeNavigation(): void {
     let verticalDistance = 0;
     let pendingX = 0;
     let pendingY = 0;
-    let peakDelta = 0;
-    let prevSignedDelta = 0;
-    let decayStreak = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     let cooldownUntil = 0;
 
     const canNavigate = (dir: NavigationDirection): boolean =>
         dir === 'back' ? navState.canGoBack : navState.canGoForward;
+
+    const clearSettleTimer = (): void => {
+        if (settleTimer !== undefined) {
+            clearTimeout(settleTimer);
+            settleTimer = undefined;
+        }
+    };
 
     const clearHideTimer = (): void => {
         if (hideTimer !== undefined) {
@@ -71,22 +73,21 @@ export function installSwipeNavigation(): void {
         verticalDistance = 0;
         pendingX = 0;
         pendingY = 0;
-        peakDelta = 0;
-        prevSignedDelta = 0;
-        decayStreak = 0;
     };
 
     const resetGesture = (): void => {
-        if (settleTimer !== undefined) {
-            clearTimeout(settleTimer);
-            settleTimer = undefined;
-        }
+        clearSettleTimer();
         if (phase === 'tracking') {
             clearHideTimer();
             indicator.hide();
         }
         phase = 'idle';
         clearTrackingCounters();
+    };
+
+    const scheduleUnlock = (): void => {
+        clearSettleTimer();
+        settleTimer = setTimeout(resetGesture, SETTLE_TIMEOUT_MS);
     };
 
     const lockOutGesture = (hideIndicator = true): void => {
@@ -96,11 +97,7 @@ export function installSwipeNavigation(): void {
         }
         phase = 'locked-out';
         clearTrackingCounters();
-    };
-
-    const scheduleSettle = (): void => {
-        if (settleTimer !== undefined) clearTimeout(settleTimer);
-        settleTimer = setTimeout(() => settleGesture(false), SETTLE_TIMEOUT_MS);
+        scheduleUnlock();
     };
 
     const triggerNavigation = (targetDirection: NavigationDirection): void => {
@@ -108,7 +105,6 @@ export function installSwipeNavigation(): void {
         indicator.update(targetDirection, 1);
         lockOutGesture(false);
         cooldownUntil = Date.now() + COOLDOWN_MS;
-        scheduleSettle();
         hideTimer = setTimeout(() => {
             hideTimer = undefined;
             indicator.hide();
@@ -118,17 +114,14 @@ export function installSwipeNavigation(): void {
         });
     };
 
-    const settleGesture = (lockTrailing: boolean): void => {
+    const settleOnFingerLift = (): void => {
         if (phase === 'tracking' && distance >= TRIGGER_THRESHOLD_PX && canNavigate(direction)) {
             triggerNavigation(direction);
             return;
         }
-        if (lockTrailing) {
+        if (phase === 'tracking' || phase === 'detecting') {
             lockOutGesture(true);
-            scheduleSettle();
-            return;
         }
-        resetGesture();
     };
 
     const renderIndicator = (): void => {
@@ -141,33 +134,16 @@ export function installSwipeNavigation(): void {
         indicator.update(direction, distance / TRIGGER_THRESHOLD_PX);
     };
 
-    const updateMomentumDecay = (signedDelta: number, deltaY: number): boolean => {
-        if (signedDelta > peakDelta) {
-            peakDelta = signedDelta;
-            decayStreak = 0;
-        } else if (
-            signedDelta > 0
-            && deltaY === 0
-            && signedDelta <= prevSignedDelta
-            && signedDelta <= peakDelta * MOMENTUM_DECAY_RATIO
-        ) {
-            decayStreak += 1;
-        } else {
-            decayStreak = 0;
-        }
-        prevSignedDelta = signedDelta;
-        return distance >= TRIGGER_THRESHOLD_PX && decayStreak >= MOMENTUM_DECAY_FRAMES;
-    };
-
     const onWheel = (event: WheelEvent): void => {
-        scheduleSettle();
-
         if (Date.now() < cooldownUntil || Boolean(document.fullscreenElement) || hasModifierKey(event)) {
             lockOutGesture();
             return;
         }
 
-        if (phase === 'locked-out') return;
+        if (phase === 'locked-out') {
+            scheduleUnlock();
+            return;
+        }
 
         if (phase === 'idle') {
             if (isInsideHorizontalScrollable(event.target)) {
@@ -180,6 +156,7 @@ export function installSwipeNavigation(): void {
         }
 
         if (phase === 'detecting') {
+            scheduleUnlock();
             pendingX += event.deltaX;
             pendingY += event.deltaY;
             const absX = Math.abs(pendingX);
@@ -194,13 +171,11 @@ export function installSwipeNavigation(): void {
                 lockOutGesture();
                 return;
             }
+            clearSettleTimer();
             phase = 'tracking';
             direction = nextDirection;
             distance = absX;
             verticalDistance = absY;
-            peakDelta = absX;
-            prevSignedDelta = absX;
-            decayStreak = 0;
             renderIndicator();
             return;
         }
@@ -218,9 +193,6 @@ export function installSwipeNavigation(): void {
             return;
         }
         renderIndicator();
-        if (updateMomentumDecay(signedDelta, event.deltaY)) {
-            settleGesture(true);
-        }
     };
 
     onPush('navigation-state', (state) => {
@@ -231,11 +203,7 @@ export function installSwipeNavigation(): void {
         }
     });
 
-    onPush('swipe-gesture-end', () => {
-        if (phase === 'tracking') {
-            settleGesture(true);
-        }
-    });
+    onPush('swipe-gesture-end', settleOnFingerLift);
 
     request('get-navigation-state').then(
         (state) => {
@@ -245,4 +213,5 @@ export function installSwipeNavigation(): void {
     );
 
     window.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    window.addEventListener('blur', resetGesture);
 }
